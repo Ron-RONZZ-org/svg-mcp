@@ -79,7 +79,14 @@ def _style_of(element: object) -> dict[str, str]:
 def _text_metrics(text: str, style: dict[str, str]) -> tuple[float, float]:
     family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
     size = parse_font_size(style.get("font-size"), 16.0)
-    bold = style.get("font-weight", "").strip().lower() in {"bold", "bolder", "600", "700", "800", "900"}
+    bold = style.get("font-weight", "").strip().lower() in {
+        "bold",
+        "bolder",
+        "600",
+        "700",
+        "800",
+        "900",
+    }
     italic = style.get("font-style", "").strip().lower() in {"italic", "oblique"}
     return measure_text(text, font_family=family, font_size=size, bold=bold, italic=italic)
 
@@ -164,7 +171,9 @@ def audit_document(
                 )
             if font_tiers and style.get("font-size"):
                 size = parse_font_size(style.get("font-size"), 0.0)
-                if size and not any(abs(size - tier) <= max(0.01, tier * 0.02) for tier in font_tiers):
+                if size and not any(
+                    abs(size - tier) <= max(0.01, tier * 0.02) for tier in font_tiers
+                ):
                     warnings.append(
                         Finding(
                             "font-tier",
@@ -193,9 +202,7 @@ def audit_document(
     for i, (a_id, a_rect) in enumerate(text_rects):
         for b_id, b_rect in text_rects[i + 1 :]:
             if _overlap(a_rect, b_rect):
-                errors.append(
-                    Finding("text-collision", a_id, f"text {a_id} overlaps text {b_id}")
-                )
+                errors.append(Finding("text-collision", a_id, f"text {a_id} overlaps text {b_id}"))
     for text_id, text_rect in text_rects:
         for shape_id, shape_rect in shape_rects:
             if _overlap(text_rect, shape_rect):

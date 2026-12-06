@@ -46,7 +46,14 @@ class Placement:
 def _text_metrics(text: str, style: Style) -> tuple[float, float]:
     family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
     size = parse_font_size(style.get("font-size"), 16.0)
-    bold = style.get("font-weight", "").strip().lower() in {"bold", "bolder", "600", "700", "800", "900"}
+    bold = style.get("font-weight", "").strip().lower() in {
+        "bold",
+        "bolder",
+        "600",
+        "700",
+        "800",
+        "900",
+    }
     italic = style.get("font-style", "").strip().lower() in {"italic", "oblique"}
     return measure_text(text, font_family=family, font_size=size, bold=bold, italic=italic)
 

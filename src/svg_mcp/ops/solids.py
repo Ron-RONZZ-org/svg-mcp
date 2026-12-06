@@ -123,9 +123,7 @@ def add_sphere3d(
     nodes: list[str] = []
 
     view_basis = basis_from_normal(projection.view())
-    silhouette = projected(
-        circle_points(center, radius, view_basis[0], view_basis[1]), projection
-    )
+    silhouette = projected(circle_points(center, radius, view_basis[0], view_basis[1]), projection)
     node_id = _curve(doc, silhouette, visible, name=f"{name_prefix}-silhouette", closed=True)
     if node_id:
         nodes.append(node_id)
@@ -136,9 +134,7 @@ def add_sphere3d(
     if meridian:
         great_circles.append(("meridian", (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
     for label, e1, e2 in great_circles:
-        front, back, _near, _far = split_by_depth(
-            circle_points(center, radius, e1, e2), projection
-        )
+        front, back, _near, _far = split_by_depth(circle_points(center, radius, e1, e2), projection)
         front_id = _curve(
             doc, projected(front, projection), visible, name=f"{name_prefix}-{label}-visible"
         )

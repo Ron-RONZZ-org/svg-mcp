@@ -146,8 +146,8 @@ class Settings(BaseSettings):
     Empty disables file reads; inline content is still accepted."""
 
     write_dirs: list[str] = Field(default_factory=list)
-    """Directories a tool may write a file to (``export_svg(path=...)``, ``render_document(path=...)``).
-    Empty disables file writes."""
+    """Directories a tool may write a file to (``export_svg(path=...)``,
+    ``render_document(path=...)``). Empty disables file writes."""
 
     @field_validator("read_dirs", "write_dirs", mode="before")
     @classmethod

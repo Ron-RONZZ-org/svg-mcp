@@ -93,7 +93,10 @@ def circle_points(
     for index in range(samples):
         theta = 2 * math.pi * index / samples
         points.append(
-            add(center, add(scale(e1, radius * math.cos(theta)), scale(e2, radius * math.sin(theta))))
+            add(
+                center,
+                add(scale(e1, radius * math.cos(theta)), scale(e2, radius * math.sin(theta))),
+            )
         )
     return points
 
@@ -157,11 +160,16 @@ def edge_vertices(origin: Vector3, u: Vector3, v: Vector3, w: Vector3) -> list[V
 
 #: The twelve box edges as vertex-index pairs (every vertex has degree three).
 BOX_EDGES: tuple[tuple[int, int], ...] = (
-    (0, 1), (0, 2), (0, 4),
-    (1, 3), (1, 5),
-    (2, 3), (2, 6),
+    (0, 1),
+    (0, 2),
+    (0, 4),
+    (1, 3),
+    (1, 5),
+    (2, 3),
+    (2, 6),
     (3, 7),
-    (4, 5), (4, 6),
+    (4, 5),
+    (4, 6),
     (5, 7),
     (6, 7),
 )

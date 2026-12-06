@@ -35,9 +35,12 @@ def _strip_delimiters(tex: str) -> str:
         text = text[2:-2].strip()
     elif text.startswith("$") and text.endswith("$") and len(text) > 2:
         text = text[1:-1].strip()
-    elif text.startswith("\\(") and text.endswith("\\)"):
-        text = text[2:-2].strip()
-    elif text.startswith("\\[") and text.endswith("\\]"):
+    elif (
+        text.startswith("\\(")
+        and text.endswith("\\)")
+        or text.startswith("\\[")
+        and text.endswith("\\]")
+    ):
         text = text[2:-2].strip()
     if not text:
         raise InvalidArgument("the formula is empty")

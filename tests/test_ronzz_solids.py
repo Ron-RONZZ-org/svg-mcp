@@ -23,9 +23,7 @@ def test_box_has_twelve_edges_and_three_hidden_at_the_far_vertex() -> None:
 
 def test_other_solids_add_nodes() -> None:
     doc = Document.create(300, 300)
-    assert add_sphere3d(doc, center=(0.0, 0.0, 0.0), radius=40.0, origin_screen=(150, 150))[
-        "nodes"
-    ]
+    assert add_sphere3d(doc, center=(0.0, 0.0, 0.0), radius=40.0, origin_screen=(150, 150))["nodes"]
     assert add_cone3d(
         doc,
         base_center=(0.0, 0.0, 0.0),

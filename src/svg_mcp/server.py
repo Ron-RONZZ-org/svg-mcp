@@ -16,7 +16,7 @@ import json
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal, Protocol, TypeVar, cast, overload
+from typing import Literal, Protocol, cast, overload
 from weakref import WeakKeyDictionary
 
 from fastmcp import Context, FastMCP
@@ -60,15 +60,26 @@ from pydantic import AnyUrl, BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from . import fs as _fs
 from . import ops
 from . import preview as _preview
 from . import webgate as _webgate
 from . import widget as _widget
+from .config import get_settings as _get_settings
 from .model.document import Document
 from .model.errors import DocumentNotFound, InvalidArgument, NoSession
 from .model.handles import NodeRef
+from .ops.audit import audit_document as _audit_document
+from .ops.labels import add_labels as _add_labels
+from .ops.math import add_math as _add_math
 from .ops.resources import FilterInfo as _FilterInfo
 from .ops.resources import FxParams as _FxParams
+from .ops.solids import add_box3d as _add_box3d
+from .ops.solids import add_cone3d as _add_cone3d
+from .ops.solids import add_cylinder3d as _add_cylinder3d
+from .ops.solids import add_sphere3d as _add_sphere3d
+from .profile import active_profile as _active_profile
+from .profile import instructions_for as _instructions_for
 from .query import convert_units as _convert_units
 from .query import describe_document as _describe_document
 from .query import describe_node as _describe_node
@@ -100,24 +111,13 @@ from .render import (
 from .render.base import RenderRequest
 from .render.feedback import MCPImage
 from .schemas import FilterPrimitive, GradientStop, ShapeStyle
+from .schemas.labels import LabelSpec as _LabelSpec
 from .serialize import export_svg as _export_svg
 from .session import DocumentStore
 from .typeset import is_bold as _is_bold
 from .typeset import list_font_families as _list_font_families
 from .typeset import measure_text as _measure_text
 from .typeset import parse_font_size as _parse_font_size
-from . import fs as _fs
-from .config import get_settings as _get_settings
-from .ops.audit import audit_document as _audit_document
-from .ops.labels import add_labels as _add_labels
-from .ops.math import add_math as _add_math
-from .ops.solids import add_box3d as _add_box3d
-from .ops.solids import add_cone3d as _add_cone3d
-from .ops.solids import add_cylinder3d as _add_cylinder3d
-from .ops.solids import add_sphere3d as _add_sphere3d
-from .profile import active_profile as _active_profile
-from .profile import instructions_for as _instructions_for
-from .schemas.labels import LabelSpec as _LabelSpec
 from .validate import validate_svg_result as _validate_svg_result
 
 
@@ -152,9 +152,7 @@ indexes references for diagrams, charts, themes, styling, text, effects, editing
 _PROFILE = _get_settings().profile
 _ALLOWED = _active_profile(_PROFILE)
 
-mcp: FastMCP = FastMCP(
-    name="svg-mcp", instructions=_instructions_for(_PROFILE, _INSTRUCTIONS)
-)
+mcp: FastMCP = FastMCP(name="svg-mcp", instructions=_instructions_for(_PROFILE, _INSTRUCTIONS))
 
 #: The packaged guidance skill (SEP-2640 / Agent Skills): served as skill://svg-authoring/...
 #: resources, plus skills/list and skills/get on 2026-era sessions. The installers in
@@ -473,10 +471,7 @@ def tool(
     return register if fn is None else register(fn)
 
 
-_F = TypeVar("_F", bound=Callable[..., object])
-
-
-def profile_tool(fn: _F | None = None, /) -> _F | Callable[[_F], _F]:
+def profile_tool[P: Callable[..., object]](fn: P | None = None, /) -> P | Callable[[P], P]:
     """Registration alias for a plain ``@mcp.tool`` that honours ``SVG_MCP_PROFILE``.
 
     Session-less tools (``measure_text``, ``render_svg``, ``create_session``, …) are registered
@@ -484,7 +479,7 @@ def profile_tool(fn: _F | None = None, /) -> _F | Callable[[_F], _F]:
     set and skips registration when the tool is not in the active profile.
     """
 
-    def register(function: _F) -> _F:
+    def register(function: P) -> P:
         if _ALLOWED is not None and getattr(function, "__name__", "") not in _ALLOWED:
             return function
         mcp.tool(function)
