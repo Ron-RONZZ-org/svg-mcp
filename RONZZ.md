@@ -27,8 +27,8 @@ fork adds:
 
 `origin` (Forgejo) is the source of truth; `github` is a mirror for CI and upstream PRs. The
 additions are kept as small, independent changes so they can be proposed upstream; unmerged
-work stays in this fork. See `RONZZ-PR-PLAN.md` (kept with the fork's local notes) for the PR
-mapping.
+work stays in this fork. The planned upstream PRs are: filesystem confinement, `validate_svg`,
+`add_labels`, `audit_document`, tool profiles, `add_math` and the 3D solids.
 
 ## Image
 
