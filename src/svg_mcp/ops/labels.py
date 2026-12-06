@@ -148,7 +148,7 @@ def add_labels(
     leader: bool = True,
     margin: float = 4.0,
     name_prefix: str = "label",
-) -> dict[str, list[dict[str, object]]]:
+) -> dict[str, object]:
     """Place ``labels`` around their anchors and add them to ``doc``."""
     if not labels:
         return {"placements": [], "warnings": []}
@@ -171,15 +171,15 @@ def add_labels(
                 offsets.append((dx * ring * (width + margin), dy * ring * step))
 
         chosen: tuple[float, float] | None = None
-        for dx, dy in offsets:
-            rect = _rect(spec.x + dx, spec.y + dy, width, height, spec.anchor)
+        for off_x, off_y in offsets:
+            rect = _rect(spec.x + off_x, spec.y + off_y, width, height, spec.anchor)
             if canvas is not None and (
                 rect[0] < 0 or rect[1] < 0 or rect[2] > canvas[0] or rect[3] > canvas[1]
             ):
                 continue
             if any(_intersects(rect, other, pad=margin / 2) for other in occupied):
                 continue
-            chosen = (spec.x + dx, spec.y + dy)
+            chosen = (spec.x + off_x, spec.y + off_y)
             occupied.append(rect)
             break
 

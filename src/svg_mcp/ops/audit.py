@@ -70,9 +70,9 @@ def _style_of(element: object) -> dict[str, str]:
                 key, value = part.split(":", 1)
                 style[key.strip()] = value.strip()
     for key in ("font-family", "font-size", "font-weight", "font-style", "text-anchor"):
-        value = getattr(element, "get", lambda _name: None)(key)
-        if value is not None:
-            style.setdefault(key, str(value))
+        attr_value = getattr(element, "get", lambda _name: None)(key)
+        if attr_value is not None:
+            style.setdefault(key, str(attr_value))
     return style
 
 
@@ -152,7 +152,7 @@ def audit_document(
                     width, height = _text_metrics(content, style)
                     anchor = style.get("text-anchor", "start")
                     rect = _rect(float(x), float(y), width, height, anchor)
-                    text_rects.append((str(node_id) if node_id else None, rect))
+                    text_rects.append((str(node_id) if node_id else "", rect))
                     if canvas is not None and not _inside_canvas(rect, canvas, tolerance):
                         errors.append(
                             Finding(
