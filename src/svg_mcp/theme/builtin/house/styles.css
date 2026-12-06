@@ -1,0 +1,73 @@
+/* The house illustration theme.
+ *
+ * Times-family type, ink strokes, no shadows or gradients. Sizes are a four-step ramp; use the
+ * roles (`title`, `subtitle`, `label`, `caption`) rather than ad-hoc font sizes.
+ */
+
+:root {
+  --canvas: #ffffff;
+  --ink: #1a1a1a;
+  --ink-muted: #4a4a4a;
+  --stroke: #1a1a1a;
+  --stroke-hidden: #1a1a1a;
+  --stroke-width: 0.7;
+  --stroke-width-hairline: 0.5;
+  --font: "Liberation Serif", "Times New Roman", Times, serif;
+  --size-title: 20px;
+  --size-subtitle: 15px;
+  --size-label: 13px;
+  --size-caption: 10px;
+}
+
+/** A shape: an ink outline by default; a model-set fill wins. */
+.shape {
+  fill: none;
+  stroke: var(--stroke);
+  stroke-width: var(--stroke-width);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/** Text: the house serif in ink. */
+.text {
+  fill: var(--ink);
+  font-family: var(--font);
+}
+
+/** A connector or leader line: a thin ink stroke. */
+.connector {
+  fill: none;
+  stroke: var(--stroke);
+  stroke-width: var(--stroke-width-hairline);
+  stroke-linecap: round;
+}
+
+/** A title: the name of the whole picture. */
+.title {
+  fill: var(--ink);
+  font-family: var(--font);
+  font-size: var(--size-title);
+  font-weight: bold;
+}
+
+/** A subtitle: a qualifier under a title. */
+.subtitle {
+  fill: var(--ink);
+  font-family: var(--font);
+  font-size: var(--size-subtitle);
+  font-weight: 600;
+}
+
+/** A label: text on or beside a node. */
+.label {
+  fill: var(--ink);
+  font-family: var(--font);
+  font-size: var(--size-label);
+}
+
+/** A caption: a unit, a source, a note; muted so it recedes. */
+.caption {
+  fill: var(--ink-muted);
+  font-family: var(--font);
+  font-size: var(--size-caption);
+}

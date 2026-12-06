@@ -1,0 +1,11 @@
+# The house illustration theme: Times-family type, ink lines, flat fills.
+#
+# Unlike the reference theme, this one serves the bare categories (shape/text/connector) because
+# an illustration's primitives *are* the drawing: a stroke by default, a serif face for text.
+# Roles carry the size ramp; explicit styles still win over the theme.
+
+name = "house"
+
+[serves]
+categories = ["shape", "text", "connector"]
+roles = ["title", "subtitle", "label", "caption"]
