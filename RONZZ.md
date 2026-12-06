@@ -1,0 +1,37 @@
+# ronzz.ORG fork of svg-mcp
+
+This is a **GPL-2.0-or-later** fork of [`georgeharker/svg-mcp`](https://github.com/georgeharker/svg-mcp)
+(the svg-mcp MCP server). It remains under the upstream licence; the upstream `LICENSE` applies
+to the whole tree, including the additions below.
+
+## Why this fork
+
+The Veramiko Illustrator model needs to build SVG through tools (not hand-written markup or
+`execute_code`) and to typeset formulas inside figures; the wiki rejects upload-unsafe SVG. This
+fork adds:
+
+- **`add_math`** — TeX → one path-only `<path>` (matplotlib mathtext, STIX, baseline at `y=0`).
+- **`add_labels`** — real `measure_text` metrics, collision-aware placement, leader lines.
+- **`audit_document`** — canvas bounds, text collisions, text-over-artwork, hand-rolled math,
+  upload safety; every error is fatal before export.
+- **`validate_svg`** — static upload-safety check (scripts, event handlers, external `href`,
+  `foreignObject`, embedded SVG documents).
+- **3D solids** — `add_box3d`, `add_sphere3d`, `add_cone3d`, `add_cylinder3d` (wireframe,
+  hidden edges dashed; one shared orthographic projection).
+- **Filesystem confinement** — `SVG_MCP_READ_DIRS` / `SVG_MCP_WRITE_DIRS`; file paths are
+  disabled when unset.
+- **Tool profiles** — `SVG_MCP_PROFILE=illustrator` registers a curated subset.
+- **The `house` theme** — Times-family type, ink outlines, flat fills.
+
+## Upstream
+
+`origin` (Forgejo) is the source of truth; `github` is a mirror for CI and upstream PRs. The
+additions are kept as small, independent changes so they can be proposed upstream; unmerged
+work stays in this fork. See `RONZZ-PR-PLAN.md` (kept with the fork's local notes) for the PR
+mapping.
+
+## Image
+
+`Dockerfile.ronzz` builds the arm64 production image (`ghcr.io/ron-ronzz-org/svg-mcp`) with the
+`math` extra and Liberation Serif/DejaVu fonts. `.github/workflows/ronzz-ci.yml` runs the
+upstream suite and publishes the image on `main`.
