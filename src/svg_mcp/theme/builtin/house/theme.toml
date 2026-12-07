@@ -2,10 +2,24 @@
 #
 # Unlike the reference theme, this one serves the bare categories (shape/text/connector) because
 # an illustration's primitives *are* the drawing: a stroke by default, a serif face for text.
-# Roles carry the size ramp; explicit styles still win over the theme.
+# Roles carry the paint and an icon-scale px ramp; the optional `[type_scale]` makes the ramp
+# canvas-relative (a multiple of the canvas's smaller side) for illustration-scale canvases.
+# Explicit styles still win over the theme.
 
 name = "house"
 
 [serves]
 categories = ["shape", "text", "connector"]
 roles = ["title", "subtitle", "label", "caption"]
+
+# Canvas-relative type: size = multiple × min(canvas width, canvas height). Applied only on
+# canvases whose smaller side is at least 200 units; smaller (icon) canvases keep the px ramp.
+[type_scale]
+title = 0.0625     # 1/16
+subtitle = 0.05    # 1/20
+label = 0.05       # 1/20
+caption = 0.0417   # 1/24
+math = 0.05        # 1/20
+
+[variants]
+dark = "variants/dark.css"

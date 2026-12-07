@@ -16,6 +16,8 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "end_session",
         "create_document",
         "load_theme",
+        "set_theme_variant",
+        "set_background",
         "list_documents",
         "current_context",
         "export_svg",
@@ -77,12 +79,15 @@ ILLUSTRATOR_INSTRUCTIONS = """\
 svg-mcp is the illustration toolkit. Build the figure with tool calls; never hand-write SVG.
 
 - `create_session` once, then `create_document`, then `load_theme(document_id, name="house")`.
+  For a standalone illustration load `variant="dark"`, then `set_background()`; the ground rect
+  takes the theme's `--canvas` and every role its `--ink`, so do not set colours per element.
 - Prefer the facades: `add_box3d` / `add_sphere3d` / `add_cone3d` / `add_cylinder3d` for solids
   (wireframe; hidden edges are dashed); `add_callout` / `add_legend` for annotations.
 - Labels: `add_labels` (real font metrics, collision placement, leader lines). Never place two
   labels by hand.
 - Math: `add_math` for any formula inside the figure; never Unicode superscripts or bare
   operators in `<text>`.
+- A theme's `[type_scale]` drives text/label/math size from the canvas; an explicit size wins.
 - `audit_document` after building: every error is fatal (canvas overflow, text collisions,
   hand-rolled math, upload-unsafe content); fix and re-audit.
 - `render_document` to see it, iterate, then `export_svg(path=...)` and `validate_svg`.

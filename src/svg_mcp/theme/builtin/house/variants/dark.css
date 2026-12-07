@@ -1,0 +1,15 @@
+/* Dark variant: invert the ground and the ink.
+ *
+ * Every rule in styles.css is written against these tokens, so a dark ground is a token
+ * overlay — no rule is rewritten and no node is re-classed. `set_background()` paints the
+ * `.ground` rect with `--canvas`, and every role reads `--ink`/`--ink-muted`, so a document
+ * loaded with variant="dark" is light-on-dark throughout.
+ */
+
+:root {
+  --canvas: #0f2230;
+  --ink: #f4f9fd;
+  --ink-muted: #b8c4cc;
+  --stroke: #e8f1f8;
+  --stroke-hidden: #7f9dae;
+}

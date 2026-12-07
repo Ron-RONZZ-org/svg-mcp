@@ -70,6 +70,7 @@ from .model.document import Document
 from .model.errors import DocumentNotFound, InvalidArgument, NoSession
 from .model.handles import NodeRef
 from .ops.audit import audit_document as _audit_document
+from .ops.background import set_background as _set_background
 from .ops.labels import add_labels as _add_labels
 from .ops.math import add_math as _add_math
 from .ops.resources import FilterInfo as _FilterInfo
@@ -851,6 +852,35 @@ def create_document(
         "height": height,
         "resources": _resource_uris(document_id),
     }
+
+
+@tool
+@emits_change
+def set_background(
+    *, document_id: str, color: str | None = None, name: str = "ground"
+) -> dict[str, str]:
+    """Paint (or repaint) the full-canvas ground behind every element.
+
+    Call it after `load_theme`: the rect wears the theme's ``ground`` class when it defines one,
+    so it follows the active VARIANT's ``--canvas`` (load or switch to ``dark`` for a dark
+    ground); otherwise it is filled from the theme's ``--canvas`` token, or white with no theme.
+    ``color`` forces an explicit fill.
+
+    The rect is marked as scenery (`data-ground`), so the audit's text-over-artwork check and
+    label collision ignore it. Never leave a standalone illustration on a transparent canvas:
+    the viewer's theme becomes the ground and dark ink can vanish.
+
+    Args:
+        document_id: The document to add the ground to.
+        color: Optional explicit fill (hex); omit to let the theme's `--canvas` paint it.
+        name: Friendly name for the rect (default "ground").
+
+    Returns:
+        The ground node's {id, tag, name}.
+    """
+    doc = _doc(document_id)
+    ref = _set_background(doc, color=color, name=name)
+    return {"id": ref.id, "tag": ref.tag, "name": ref.name or name}
 
 
 @tool
@@ -6807,8 +6837,8 @@ def add_math(
     tex: str,
     x: float,
     y: float,
-    size: float = 16.0,
-    color: str = "#1a1a1a",
+    size: float | None = None,
+    color: str | None = None,
     name: str | None = None,
 ) -> dict[str, str | None | list[str]]:
     """Typeset a formula and add it at the baseline ``(x, y)`` as a path-only node.
@@ -6821,8 +6851,8 @@ def add_math(
         tex: The formula, with or without ``$...$``/``\\[...\\]`` delimiters.
         x: Baseline x in user units.
         y: Baseline y in user units.
-        size: Font size in user units.
-        color: Fill colour (hex).
+        size: Font size in user units; defaults from the serving theme's canvas-relative scale.
+        color: Fill colour (hex); defaults from the serving theme's ``--ink`` (dark-variant aware).
         name: Friendly label.
 
     Returns:
@@ -6841,6 +6871,8 @@ def add_labels(
     labels: list[_LabelSpec],
     style: dict[str, str] | None = None,
     leader: bool = True,
+    leader_style: dict[str, str] | None = None,
+    dot_style: dict[str, str] | None = None,
 ) -> dict[str, object]:
     """Place labels with real font metrics, collision search, and optional leader lines.
 
@@ -6849,15 +6881,27 @@ def add_labels(
     when it had to move — a leader line and a dot at the target. It never shrinks text and never
     leaves two labels overlapping.
 
+    The default size and ink follow the serving theme (a canvas-relative scale and ``--ink``, so
+    a dark variant yields light text and light leaders). An explicit style wins.
+
     Args:
         labels: One entry per label: text, x, y, anchor (start/middle/end), priority, style.
         style: Shared style (font-family, font-size, fill, …) merged under each label's own.
         leader: Draw a leader line + target dot when the label is displaced.
+        leader_style: Override the leader line's style; its stroke defaults to the label ink.
+        dot_style: Override the target dot's style; its fill defaults to the label ink.
 
     Returns:
         ``{placements, warnings}`` — placements carry the node id and bbox.
     """
-    return _add_labels(_doc(document_id), labels, style=style, leader=leader)
+    return _add_labels(
+        _doc(document_id),
+        labels,
+        style=style,
+        leader=leader,
+        leader_style=leader_style,
+        dot_style=dot_style,
+    )
 
 
 @tool

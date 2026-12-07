@@ -21,6 +21,8 @@ from .errors import AmbiguousReference, NodeNotFound
 #: a JSON list of {name, variant, routes} so an export/import round-trip can re-materialize
 #: the resident themes instead of keeping their CSS only as the `imported_css` shim.
 THEMES_STAMP_ATTR = "data-svgmcp-themes"
+GROUND_ATTR = "data-ground"
+"""Marks the full-canvas ground rect set by ``set_background`` — scenery, not artwork."""
 
 # Namespaces declared up front so inkscape:/sodipodi:/xlink: attributes serialize cleanly.
 _SVG_TEMPLATE = (
@@ -41,7 +43,8 @@ class ThemeMeta:
     this theme currently serves; ``class_names`` is every class its materialized CSS defines, which
     is what decides whether an auto-applied hook has a rule behind it. ``kinds`` is the manifest's
     diagram kind → shape primitive mapping, kept here so a facade can ask the document which shape
-    a kind wants without re-reading the theme from disk.
+    a kind wants without re-reading the theme from disk. ``type_scale`` is the manifest's
+    canvas-relative size ramp (role → multiple of the canvas's smaller side).
     """
 
     variant: str | None = None
@@ -52,6 +55,7 @@ class ThemeMeta:
     routes: list[str] = field(default_factory=list)
     class_names: frozenset[str] = frozenset()
     kinds: dict[str, str] = field(default_factory=dict)
+    type_scale: dict[str, float] = field(default_factory=dict)
 
 
 class Document:
@@ -170,6 +174,32 @@ class Document:
         if existing is not None:
             document.imported_css = str(existing.text or "").strip()
         return document
+
+    def canvas(self) -> tuple[float, float] | None:
+        """The document canvas size ``(width, height)`` in user units, or None if unreadable."""
+        root = self.svg
+
+        def number(value: object) -> float | None:
+            if value is None:
+                return None
+            try:
+                return float(str(value).strip().removesuffix("px"))
+            except ValueError:
+                return None
+
+        width = number(root.get("width"))
+        height = number(root.get("height"))
+        if width and height and width > 0 and height > 0:
+            return width, height
+        viewbox = str(root.get("viewBox") or "").replace(",", " ").split()
+        if len(viewbox) == 4:
+            try:
+                vb_width, vb_height = float(viewbox[2]), float(viewbox[3])
+            except ValueError:
+                return None
+            if vb_width > 0 and vb_height > 0:
+                return vb_width, vb_height
+        return None
 
     def new_id(self, prefix: str) -> str:
         """Allocate a fresh, document-unique id with the given prefix."""

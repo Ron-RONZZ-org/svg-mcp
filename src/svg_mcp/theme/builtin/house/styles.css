@@ -1,7 +1,9 @@
 /* The house illustration theme.
  *
- * Times-family type, ink strokes, no shadows or gradients. Sizes are a four-step ramp; use the
- * roles (`title`, `subtitle`, `label`, `caption`) rather than ad-hoc font sizes.
+ * Times-family type, ink strokes, no shadows or gradients. The px sizes below are the ICON-scale
+ * fallback; the manifest's `[type_scale]` makes text/label/math size canvas-relative on an
+ * illustration-scale canvas. Use the roles (`title`, `subtitle`, `label`, `caption`) rather than
+ * ad-hoc font sizes, and an explicit size only when a one-off is genuinely needed.
  */
 
 :root {
@@ -70,4 +72,10 @@
   fill: var(--ink-muted);
   font-family: var(--font);
   font-size: var(--size-caption);
+}
+
+/** The canvas ground: painted by `set_background`, so it follows the variant's `--canvas`. */
+.ground {
+  fill: var(--canvas);
+  stroke: none;
 }

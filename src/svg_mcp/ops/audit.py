@@ -11,7 +11,7 @@ import contextlib
 import re
 from dataclasses import dataclass
 
-from ..model.document import Document
+from ..model.document import GROUND_ATTR, Document
 from ..query import get_bbox
 from ..typeset import measure_text, parse_font_size
 from ..validate import validate_svg_text
@@ -184,6 +184,9 @@ def audit_document(
             continue
 
         if node_id is None or tag in {"defs", "style", "metadata", "namedview", "svg"}:
+            continue
+        if element.get(GROUND_ATTR) == "1":
+            # The ground is scenery: text over it is the point, not a collision.
             continue
         with contextlib.suppress(Exception):
             box = get_bbox(doc, str(node_id))

@@ -21,7 +21,10 @@ fork adds:
 - **Filesystem confinement** — `SVG_MCP_READ_DIRS` / `SVG_MCP_WRITE_DIRS`; file paths are
   disabled when unset.
 - **Tool profiles** — `SVG_MCP_PROFILE=illustrator` registers a curated subset.
-- **The `house` theme** — Times-family type, ink outlines, flat fills.
+- **The `house` theme** — Times-family type, ink outlines, flat fills; a `dark` variant and a
+  canvas-relative `[type_scale]` (text/label/math size from `min(canvas)`, not a fixed px ramp).
+- **`set_background`** — a full-canvas `.ground` rect painted by the theme's `--canvas` (so it
+  follows the variant), marked as scenery so label collision and the audit ignore it.
 
 ## Upstream
 

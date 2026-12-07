@@ -25,7 +25,8 @@ class Serves(BaseModel):
 
 
 class ThemeManifest(BaseModel):
-    """``theme.toml`` — coverage, diagram kind → shape mapping, and the variant registry."""
+    """``theme.toml`` — coverage, diagram kind → shape mapping, the variant registry, and the
+    optional canvas-relative type scale (role → multiple of the canvas's smaller side)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -33,6 +34,7 @@ class ThemeManifest(BaseModel):
     serves: Serves = Field(default_factory=Serves)
     kinds: dict[str, str] = Field(default_factory=dict)
     variants: dict[str, str] = Field(default_factory=dict)
+    type_scale: dict[str, float] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

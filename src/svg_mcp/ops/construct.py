@@ -34,6 +34,7 @@ from ..typeset import FontNotFound, glyph_run, is_bold, parse_font_size, text_on
 from .geometry import _merge_style_and_transform
 from .paint import resolve_paint_refs as _resolve_paint_refs
 from .themes import attach_dressing, resolve_dressing
+from .typography import canvas_scale_size
 
 Style = dict[str, str]
 Point = tuple[float, float]
@@ -1153,6 +1154,10 @@ def add_text(
     element.set("x", x)
     element.set("y", y)
     element.text = content
+    if role is not None and (style is None or "font-size" not in style):
+        size = canvas_scale_size(doc, role, role)
+        if size is not None:
+            style = {**(style or {}), "font-size": f"{size:g}px"}
     return _place_and_style(
         doc,
         element,

@@ -12,5 +12,10 @@
   it stays linked. Prefer roles/classes; reach for inline `style` only for one-off intent.
 - `set_theme_variant("dark")` reskins every resident theme in one call (themes without that
   variant keep base). After a variant switch, `reflow()` re-bakes diagram edge-label halos.
+- A theme may declare `[type_scale]` in `theme.toml` — role → a multiple of the canvas's SMALLER
+  side. `add_text(role=…)`, `add_labels` and `add_math` apply it when no explicit size is given
+  (canvases below 200 units keep the stylesheet's px ramp). Explicit sizes still win.
+- `set_background()` paints the full canvas with the theme's `.ground` (or `--canvas`); the rect
+  follows the variant, so a dark ground is light-on-dark without per-element colours.
 - `themed=false` on any constructor opts a node out of automatic hooks. `apply_theme(target,
   theme)` restyles ONE subtree without changing residency; `clear_theme` undoes it.

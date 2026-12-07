@@ -124,6 +124,7 @@ def _install(
         routes=list(routes),
         class_names=result.class_names,
         kinds=dict(theme.manifest.kinds),
+        type_scale=dict(theme.manifest.type_scale),
     )
     _sync_stylesheet(doc)
 
@@ -562,11 +563,15 @@ class ServingTheme:
 
     ``kinds`` is the manifest's diagram kind → shape primitive map and ``tokens`` its resolved
     custom properties — the geometry half of a role, where the CSS carries the paint half.
+    ``type_scale`` is the manifest's optional canvas-relative size ramp (role → multiple of the
+    canvas's smaller side), which the text/label/math constructors apply when no explicit size is
+    given.
     """
 
     name: str | None = None
     kinds: Mapping[str, str] = dataclass_field(default_factory=dict)
     tokens: Mapping[str, str] = dataclass_field(default_factory=dict)
+    type_scale: Mapping[str, float] = dataclass_field(default_factory=dict)
 
 
 def serving_theme(doc: Document, role: str) -> ServingTheme:
@@ -583,11 +588,16 @@ def serving_theme(doc: Document, role: str) -> ServingTheme:
     name = routed if routed is not None else DEFAULT_THEME
     meta = doc.theme_meta.get(name)
     if meta is not None:
-        return ServingTheme(name=name, kinds=meta.kinds, tokens=meta.tokens)
+        return ServingTheme(
+            name=name, kinds=meta.kinds, tokens=meta.tokens, type_scale=meta.type_scale
+        )
     with suppress(ThemeError):
         theme = _read_theme(DEFAULT_THEME, default_search_paths())
         return ServingTheme(
-            name=theme.name, kinds=theme.manifest.kinds, tokens=materialize(theme).tokens
+            name=theme.name,
+            kinds=theme.manifest.kinds,
+            tokens=materialize(theme).tokens,
+            type_scale=theme.manifest.type_scale,
         )
     return ServingTheme()
 

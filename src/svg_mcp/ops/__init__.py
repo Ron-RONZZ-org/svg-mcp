@@ -25,6 +25,7 @@ from .annotate import (
     edit_legend,
     edit_table,
 )
+from .background import set_background
 from .chart import (
     AxesSpec,
     BarData,
@@ -417,6 +418,7 @@ __all__ = [
     "materialize_into",
     "replace_theme",
     "serving_theme",
+    "set_background",
     "set_theme_variant",
     "sync_theme",
     "unload_theme",

@@ -5,6 +5,27 @@ released together under one version. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — ronzz illustration pass
+
+### Added
+- The bundled `house` theme gains a `dark` token variant (`#0f2230` ground, light ink/stroke),
+  so `load_theme(name="house", variant="dark")` inverts the whole figure without per-element
+  colours.
+- `theme.toml` may declare `[type_scale]` (role → multiple of the canvas's smaller side).
+  `add_text(role=…)`, `add_labels` and `add_math` apply it when no explicit size is given and
+  the canvas's smaller side is at least 200 units; icon-scale canvases keep the px ramp.
+- `set_background()` (tool) paints the full canvas with the theme's `.ground` / `--canvas`,
+  idempotently and behind every element. The rect is marked `data-ground` as scenery: label
+  collision and the audit's text-over-artwork check ignore it.
+- `add_labels` accepts `leader_style` / `dot_style`; its leader and target dot default to the
+  label ink.
+
+### Changed
+- `add_math` defaults `size` to the theme's canvas-relative scale and `color` to the theme's
+  `--ink` (dark-variant aware) instead of fixed `16` / `#1a1a1a`.
+- `add_labels` defaults `font-size` and `fill` from the serving theme (canvas scale, `--ink`).
+- The `illustrator` profile exposes `set_background` and `set_theme_variant`.
+
 ## [0.12.1] - 2026-12-01
 
 ### Changed

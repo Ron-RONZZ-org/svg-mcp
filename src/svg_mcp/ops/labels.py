@@ -12,11 +12,12 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass
 
-from ..model.document import Document
+from ..model.document import GROUND_ATTR, Document
 from ..query import get_bbox
 from ..schemas.labels import LabelSpec
 from ..typeset import measure_text, parse_font_size
 from .construct import add_circle, add_line, add_text
+from .typography import canvas_scale_size, serving_ink
 
 Style = dict[str, str]
 Rect = tuple[float, float, float, float]
@@ -109,6 +110,8 @@ def _existing_rects(doc: Document) -> list[Rect]:
         tag = str(element.tag).rsplit("}", 1)[-1]
         if tag in {"svg", "defs", "style", "metadata", "namedview"}:
             continue
+        if element.get(GROUND_ATTR) == "1":
+            continue
         if tag == "text":
             x = element.get("x")
             y = element.get("y")
@@ -146,6 +149,8 @@ def add_labels(
     *,
     style: Style | None = None,
     leader: bool = True,
+    leader_style: Style | None = None,
+    dot_style: Style | None = None,
     margin: float = 4.0,
     name_prefix: str = "label",
 ) -> dict[str, object]:
@@ -158,9 +163,20 @@ def add_labels(
     placements: list[Placement] = []
     warnings: list[str] = []
 
+    # The default size and ink follow the serving theme: an illustration theme may declare a
+    # canvas-relative `[type_scale]`, and its `--ink` flips with a dark variant. An explicit
+    # `style` (shared) or per-label `style` still wins.
+    base_style: Style = {
+        **_DEFAULT_STYLE,
+        "fill": serving_ink(doc, "label", _DEFAULT_STYLE["fill"]),
+    }
+    scaled = canvas_scale_size(doc, "label", "label")
+    if scaled is not None:
+        base_style["font-size"] = f"{scaled:g}px"
+
     ordered = sorted(enumerate(labels), key=lambda item: (-item[1].priority, item[0]))
     for index, spec in ordered:
-        merged: Style = {**_DEFAULT_STYLE, **(style or {}), **(spec.style or {})}
+        merged: Style = {**base_style, **(style or {}), **(spec.style or {})}
         merged["text-anchor"] = spec.anchor
         width, height = _text_metrics(spec.text, merged)
 
@@ -202,6 +218,9 @@ def add_labels(
             themed=False,
         )
         if has_leader:
+            # The leader and its dot are part of the label, so they carry the label's ink:
+            # a dark ground gets a light leader without a second colour argument.
+            ink = merged.get("fill", _DEFAULT_STYLE["fill"])
             rect = _rect(*chosen, width, height, spec.anchor)
             edge_x = min(max(spec.x, rect[0]), rect[2])
             edge_y = min(max(spec.y, rect[1]), rect[3])
@@ -211,10 +230,17 @@ def add_labels(
                 y1=edge_y,
                 x2=spec.x,
                 y2=spec.y,
-                style=_LEADER_STYLE,
+                style={**_LEADER_STYLE, "stroke": ink, **(leader_style or {})},
                 themed=False,
             )
-            add_circle(doc, cx=spec.x, cy=spec.y, r=1.2, style=_DOT_STYLE, themed=False)
+            add_circle(
+                doc,
+                cx=spec.x,
+                cy=spec.y,
+                r=1.2,
+                style={**_DOT_STYLE, "fill": ink, **(dot_style or {})},
+                themed=False,
+            )
 
         rect = _rect(*chosen, width, height, spec.anchor)
         placements.append(
