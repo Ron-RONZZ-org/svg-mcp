@@ -19,12 +19,20 @@ released together under one version. The format follows
   collision and the audit's text-over-artwork check ignore it.
 - `add_labels` accepts `leader_style` / `dot_style`; its leader and target dot default to the
   label ink.
+- `add_attribution()` (tool) places the built-in credit line at centre-bottom: one caption
+  line with two `<a>` links (the File: page and the licence deed). `author`, `file_url`,
+  `licence` and `licence_url` are required (no defaults); `source_line` and `lead` cover a
+  completely redrawn port and a derivative port. Idempotently replaces a previous block and is
+  marked `data-attribution` so the audit treats it as chrome.
 
 ### Changed
 - `add_math` defaults `size` to the theme's canvas-relative scale and `color` to the theme's
   `--ink` (dark-variant aware) instead of fixed `16` / `#1a1a1a`.
 - `add_labels` defaults `font-size` and `fill` from the serving theme (canvas scale, `--ink`).
-- The `illustrator` profile exposes `set_background` and `set_theme_variant`.
+- The `illustrator` profile exposes `set_background`, `set_theme_variant` and
+  `add_attribution`.
+- `validate_svg` allows an `<a>` element to link to `http(s)`, matching MediaWiki's SVG upload
+  check; every other element still rejects an external `href`.
 
 ## [0.12.1] - 2026-12-01
 
