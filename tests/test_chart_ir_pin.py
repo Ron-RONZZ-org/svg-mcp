@@ -10,6 +10,7 @@ import pytest
 from svg_mcp import ops
 from svg_mcp.model.document import Document
 from svg_mcp.model.errors import InvalidArgument
+from svg_mcp.ops.audit import audit_document
 from svg_mcp.ops.chart import (
     AxesSpec,
     ChartDatum,
@@ -46,6 +47,10 @@ def test_the_pinned_example_is_valid_and_renders() -> None:
     assert "Best fit line" in text  # the legend entry
     assert "house-series-1" in text  # the house palette class, not the default's
     assert "house-fit" in text
+    # A chart's generated axis labels may carry a unit such as cm³·mol⁻¹; the hand-rolled-math
+    # rule is about prose, not about a label the facade wrote from its axis spec.
+    report = audit_document(doc)
+    assert not [item for item in report["errors"] if item["code"] == "math-in-text"]
 
 
 def test_the_house_theme_serves_the_ronzz_palette() -> None:

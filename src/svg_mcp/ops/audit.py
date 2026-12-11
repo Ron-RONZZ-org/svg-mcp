@@ -111,6 +111,21 @@ def _has_math_ancestor(element: object) -> bool:
     return False
 
 
+def _in_chart(element: object) -> bool:
+    """A chart's own axis/tick text is GENERATED from the data and its axis spec.
+
+    The hand-rolled-math rule is about prose a human wrote into <text>; a chart facade writes
+    its labels from the axis description, and a unit such as ``cm³·mol⁻¹`` or ``· 10⁻⁹`` is the
+    only faithful spelling there. Scanning it as hand-rolled would make every honest axis fail.
+    """
+    node = getattr(element, "getparent", lambda: None)()
+    while node is not None:
+        if getattr(node, "get", lambda _name: None)("data-chart") is not None:
+            return True
+        node = getattr(node, "getparent", lambda: None)()
+    return False
+
+
 def _inside_canvas(rect: Rect, size: tuple[float, float], tolerance: float) -> bool:
     width, height = size
     return (
@@ -164,7 +179,11 @@ def audit_document(
                                 f"text {content[:40]!r} extends outside the canvas",
                             )
                         )
-            if _MATH_TEXT.search(content) and not _has_math_ancestor(element):
+            if (
+                _MATH_TEXT.search(content)
+                and not _has_math_ancestor(element)
+                and not _in_chart(element)
+            ):
                 errors.append(
                     Finding(
                         "math-in-text",
