@@ -237,9 +237,12 @@ facade families (diagrams, charts, annotations), with ruff/mypy clean and the te
   `sparkline`, `radar`) with nice-number ticks and margins measured from the actual tick labels;
   an `axes=` spec for pinned (and clipped) limits, tick counts or explicit ticks,
   percent/currency/SI labels, gridlines, minor ticks, tick direction, rotated/inverted axes, a
-  zero spine, reference lines and log scales; plus waterfalls with a total bar, normalized
-  stacks, marker glyphs (open, `markevery`, bubbles by area), series bands, and step-mid lines.
-  `edit_chart` re-derives the picture from new data. Deliberately not a plotting library (no
+  zero spine, reference lines, log scales on either axis, and a display `factor` (one shared
+  multiplier instead of an exponent per tick); plus waterfalls with a total bar, normalized
+  stacks, marker glyphs (open, `markevery`, bubbles by area), series bands and step-mid lines,
+  per-point labels, a straight `fit`, and error bars on bars and points. `edit_chart` re-derives
+  the picture from new data. `add_chart_from_ir` renders a chart recovered under the pinned
+  `chart-ir/1` contract (see `src/svg_mcp/contract/`). Deliberately not a plotting library (no
   density/KDE, secondary axes or colormaps — `import_svg` matplotlib output for that).
 - **Annotations** — `add_legend()` generated from what the document uses (swatches wear the
   real theme classes), `add_callout` cards whose leader lines point at node **ids** and

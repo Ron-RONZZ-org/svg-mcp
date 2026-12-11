@@ -16,7 +16,7 @@ import json
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal, Protocol, cast, overload
+from typing import Any, Literal, Protocol, cast, overload
 from weakref import WeakKeyDictionary
 
 from fastmcp import Context, FastMCP
@@ -4212,18 +4212,21 @@ def add_chart(
     charts are the one category the bundled default styles outright.
 
     The shape of `data` depends on `kind`:
-      - bar: {categories: [str], series: [{name, values: [float]}], hatch: bool,
+      - bar: {categories: [str], series: [{name, values: [float], errors: [float]}], hatch: bool,
         orientation: "vertical"|"horizontal", stacked: bool, normalized: bool, waterfall: bool,
         total_label: str, value_labels: bool, stack_total_labels: bool, value_format: {...},
         order: "given"|"value_desc"|"value_asc"|"label"|[str]} — one value per category per
         series; more than one series draws them side by side, or summed when `stacked`.
-      - line: {series: [{name, points: [[x, y]], sizes: [float]}], points: bool, area: bool,
-        hatch: bool, marker: "circle"|"square"|"diamond"|"triangle"|"tri_down"|"plus"|"cross"|
-        "star"|"none", marker_size: float, marker_scale: [min_r, max_r], open: bool,
+      - line: {series: [{name, points: [[x, y]], sizes: [float], errors: [float]}],
+        points: bool, area: bool, hatch: bool, marker: "circle"|"square"|"diamond"|
+        "triangle"|"tri_down"|"plus"|"cross"|"star"|"none", marker_size: float,
+        marker_scale: [min_r, max_r], open: bool,
         markevery: int, step: "none"|"pre"|"post"|"mid", bands: [{between: [name, name], label}],
         value_labels: bool, value_format: {...}}
-      - scatter: {series: [{name, points: [[x, y]], sizes: [float]}], marker, marker_size,
-        marker_scale, open, value_labels, value_format}
+      - scatter: {series: [{name, points: [[x, y]], labels: [str], errors: [float],
+        sizes: [float]}], marker,
+        marker_size, marker_scale, open, point_labels, fit: {from: [x, y], to: [x, y], label},
+        value_labels, value_format}
       - donut: {slices: [{label, value}], hatch: bool, slice_labels: bool, center_text: str,
         center_subtext: str, start_angle: float, order, value_format} — values must be positive.
       - histogram: {values: [float], bins: int|[float], hatch: bool, value_labels: bool,
@@ -4261,10 +4264,12 @@ def add_chart(
             labels, horizontal gridlines and no tick marks. Fields: `y_min`/`y_max` pin the value
             axis (either alone works; data outside a pinned range is CLIPPED to the plot),
             `x_min`/`x_max` the same for a numeric x; `scale: "log"` (strictly positive data
-            only — bars then measure from the axis minimum, not zero); `ticks`/`x_ticks` as a
-            target COUNT or an explicit list of values (out-of-range ones are dropped);
-            `tick_format`/`x_tick_format` = {style: "plain"|"percent"|"currency"|"si"|"fixed",
-            decimals, prefix, suffix, thousands}; `gridlines: "x"|"y"|"both"|"none"`;
+            only — bars then measure from the axis minimum, not zero) and `x_scale: "log"` for a
+            numeric x; `ticks`/`x_ticks` as a target COUNT or an explicit list of values
+            (out-of-range ones are dropped); `tick_format`/`x_tick_format` = {style:
+            "plain"|"percent"|"currency"|"si"|"fixed", decimals, prefix, suffix, thousands,
+            factor} where `factor` divides the labels (one shared multiplier instead of an
+            exponent per tick); `gridlines: "x"|"y"|"both"|"none"`;
             `minor` (subdivisions between majors — 2..9 mantissas on a log axis) with
             `minor_gridlines`; `tick_marks` in px with `tick_direction: "out"|"in"|"inout"`;
             `x_tick_rotate`/`y_tick_rotate` in degrees (negative reads bottom-left up, and
@@ -4354,6 +4359,80 @@ def edit_chart(
         axes=axes,
     )
     return {**result.ref.as_dict(), "children": result.children}
+
+
+@tool
+@emits_change
+def add_chart_from_ir(
+    *,
+    document_id: str,
+    ir: dict[str, Any],
+    x: float | None = None,
+    y: float | None = None,
+    width: float | None = None,
+    height: float | None = None,
+    parent: str | None = None,
+    name: str | None = None,
+    legend: bool = True,
+) -> dict[str, object]:
+    """Draw a recovered chart from the shared ``chart-ir/1`` contract.
+
+    This is the renderer half of `digitize_chart` (figures service): the IR already names the
+    chart kind, the marker, each axis's scale, tick list and display factor, the points and any
+    point labels, and an optional straight fit. This tool maps that decision onto the house
+    chart facade — it never re-infers a scale from the numbers.
+
+    The IR is validated against the pinned schema in ``svg_mcp/contract/`` first; an unknown
+    field or a bad value is refused with its JSON path, not coerced. `width`/`height` default to
+    the IR's own box (720×375 for a digitised single panel). When the IR carries a `legend`, one
+    is placed under the chart; move it with `translate_node` if the figure wants it inside.
+
+    Args:
+        ir: The chart IR object (contract `chart-ir/1`), verbatim from `digitize_chart`.
+        x: Left edge; omit to auto-place.
+        y: Top edge; omit to stack under the previous facade.
+        width: Override the IR's width.
+        height: Override the IR's height.
+        parent: Group/layer id (or name); omit for the document root.
+        name: Friendly label for the chart group.
+        legend: false = draw the chart only, leaving `ir.legend` for a manual `add_legend`.
+
+    Returns:
+        The chart's {id, tag, name, x, y, w, h}, the number of series it drew, and the legend's
+        {id, x, y, w, h, entries} when one was placed (else null).
+    """
+    doc = _doc(document_id)
+    placed = ops.add_chart_from_ir(
+        doc,
+        ir,
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        parent=parent,
+        name=name,
+        legend=legend,
+    )
+    payload: dict[str, object] = {
+        **_placed(doc, placed.chart.ref),
+        "x": placed.chart.x,
+        "y": placed.chart.y,
+        "w": placed.chart.w,
+        "h": placed.chart.h,
+        "series": [entry["name"] for entry in ir.get("series", [])],
+    }
+    if placed.legend is not None:
+        payload["legend"] = {
+            **_placed(doc, placed.legend.ref),
+            "x": placed.legend.x,
+            "y": placed.legend.y,
+            "w": placed.legend.w,
+            "h": placed.legend.h,
+            "entries": placed.legend.entries,
+        }
+    else:
+        payload["legend"] = None
+    return payload
 
 
 # --- annotation facades -----------------------------------------------------

@@ -1,0 +1,46 @@
+{
+  "contract": "chart-ir/1",
+  "source": {
+    "path": "/uploads/example.png",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "kind": "raster",
+    "mode": "points",
+    "width": 800,
+    "height": 600,
+    "plot_rect": [100, 60, 700, 520]
+  },
+  "chart": {
+    "kind": "scatter",
+    "marker": "circle",
+    "point_labels": true
+  },
+  "x": {
+    "label": "Atomic volume (cm³·mol⁻¹)",
+    "scale": "log",
+    "ticks": [1, 10, 100]
+  },
+  "y": {
+    "label": "Young's modulus (GPa)",
+    "scale": "log",
+    "ticks": [1, 10, 100, 1000]
+  },
+  "series": [
+    {
+      "name": "Elements",
+      "points": [[2.0, 4.9], [10.0, 30.3], [50.0, 520.3]],
+      "labels": ["Li", "C", "Fe"],
+      "source_colour": "#1f4e79"
+    }
+  ],
+  "fit": {
+    "from": [1.8, 4.0],
+    "to": [60.0, 600.0],
+    "label": "Best fit line"
+  },
+  "legend": [
+    { "label": "Elements", "swatch": "series-1", "form": "rect" },
+    { "label": "Best fit line", "swatch": "house-fit", "form": "line" }
+  ],
+  "width": 720,
+  "height": 375
+}
