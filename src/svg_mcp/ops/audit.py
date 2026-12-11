@@ -140,6 +140,9 @@ def audit_document(
         tag = _local(element.tag)
         node_id = element.get("id")
         if tag in _TEXT_TAGS:
+            if element.get("data-attribution") == "1":
+                # The built-in credit is chrome: collision checks ignore it, like the ground.
+                continue
             content = element.text or ""
             if not content.strip():
                 continue
@@ -187,6 +190,9 @@ def audit_document(
             continue
         if element.get(GROUND_ATTR) == "1":
             # The ground is scenery: text over it is the point, not a collision.
+            continue
+        if element.get("data-attribution") == "1":
+            # The credit block is chrome: it neither collides with nor covers the artwork.
             continue
         with contextlib.suppress(Exception):
             box = get_bbox(doc, str(node_id))

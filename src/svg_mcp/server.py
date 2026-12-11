@@ -69,6 +69,7 @@ from .config import get_settings as _get_settings
 from .model.document import Document
 from .model.errors import DocumentNotFound, InvalidArgument, NoSession
 from .model.handles import NodeRef
+from .ops.attribution import add_attribution as _add_attribution
 from .ops.audit import audit_document as _audit_document
 from .ops.background import set_background as _set_background
 from .ops.labels import add_labels as _add_labels
@@ -6861,6 +6862,69 @@ def add_math(
     doc = _doc(document_id)
     ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, name=name)
     return _placed(doc, ref)
+
+
+@tool
+@emits_change
+def add_attribution(
+    *,
+    document_id: str,
+    author: str,
+    file_url: str,
+    licence: str,
+    licence_url: str,
+    lead: str = "Illustration by",
+    source_line: str | None = None,
+    margin: float | None = None,
+    name: str = "attribution",
+) -> dict[str, object]:
+    """Place the artwork's built-in credit at centre-bottom, replacing any previous block.
+
+    The credit is one caption line with two links: ``{lead} {author}`` links to the file's
+    ``File:`` page, and ``{licence}`` links to the licence deed. All four credit fields are
+    caller-supplied — there are no organisation-specific defaults. ``author`` is required;
+    a derivative port passes the original licence in ``licence`` and ``lead="Adapted from
+    Author (Year) by"``. A completely redrawn port puts ``Data: Author (Year), retrieved from
+    …`` in ``source_line`` (one plain line above the credit) and keeps ``lead`` at
+    "Illustration by".
+
+    The line is marked ``data-attribution`` as chrome, so the audit's collision checks skip
+    it. It is measured against the canvas and shrunk to fit the caption scale; a canvas too
+    narrow for even the smallest size is refused. The links are inert when the wiki renders
+    the SVG inside an ``<img>``; they work in the exported file.
+
+    Args:
+        document_id: The document to credit.
+        author: The credited author(s) or author phrase, e.g.
+            "Rong Martin-Siebler ZHOU and Veramiko AI". Required; no default.
+        file_url: The File: page URL this artwork will be published under, e.g.
+            "https://wikibase.ronzz.org/wiki/File:Example.svg" (https only).
+        licence: The licence label shown after the comma, e.g. "CC BY-NC-SA-4.0".
+        licence_url: The licence deed URL (https only).
+        lead: The phrase before the author: "Illustration by" for own work,
+            "Adapted from Author (Year) by" for a derivative.
+        source_line: Optional plain source line above the credit (newlines make several
+            lines), e.g. "Data: Author (Year), retrieved from https://…".
+        margin: Distance from the bottom edge in user units; defaults to 3% of the smaller
+            canvas side (at least 8 units).
+        name: Friendly name for the credit group.
+
+    Returns:
+        The group's {id, name, tag}, the credit/source node ids, the rendered text, its
+        position and size, and the two link targets.
+    """
+    doc = _doc(document_id)
+    return _add_attribution(
+        doc,
+        author=author,
+        file_url=file_url,
+        licence=licence,
+        licence_url=licence_url,
+        lead=lead,
+        source_line=source_line,
+        margin=margin,
+        name=name,
+    )
 
 
 @tool

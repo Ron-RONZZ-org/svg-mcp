@@ -1,0 +1,110 @@
+"""The built-in attribution block: one centred credit with File: and licence links."""
+
+from __future__ import annotations
+
+import pytest
+
+from svg_mcp.model.document import Document
+from svg_mcp.model.errors import InvalidArgument
+from svg_mcp.ops.attribution import add_attribution
+from svg_mcp.ops.audit import audit_document
+from svg_mcp.ops.themes import load_theme
+from svg_mcp.validate import validate_svg_text
+
+WIKI_FILE = "https://wikibase.ronzz.org/wiki/File:Test-Illustration.svg"
+CC = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+AUTHOR = "Rong Martin-Siebler ZHOU and Veramiko AI"
+LICENCE = "CC BY-NC-SA-4.0"
+
+
+def _doc() -> Document:
+    doc = Document.create(800, 600)
+    load_theme(doc, "house", variant="dark")
+    return doc
+
+
+def _credit(doc: Document, **overrides: str) -> dict[str, object]:
+    values = {
+        "author": AUTHOR,
+        "file_url": WIKI_FILE,
+        "licence": LICENCE,
+        "licence_url": CC,
+        "lead": "Illustration by",
+    }
+    values.update(overrides)
+    return add_attribution(
+        doc,
+        author=values["author"],
+        file_url=values["file_url"],
+        licence=values["licence"],
+        licence_url=values["licence_url"],
+        lead=values["lead"],
+        source_line=values.get("source_line"),
+    )
+
+
+def test_credit_is_centred_at_the_bottom_with_both_links() -> None:
+    doc = _doc()
+    result = _credit(doc)
+
+    assert result["x"] == 400
+    assert result["y"] == 582  # 600 - 3% of 600
+    assert result["text"] == f"Illustration by {AUTHOR}, {LICENCE}."
+
+    group = doc.resolve(str(result["id"]))
+    assert group.get("data-attribution") == "1"
+    credit = doc.resolve(str(result["credit_id"]))
+    assert "text-anchor:middle" in credit.get("style", "")
+    links = [child for child in credit if child.tag == "{http://www.w3.org/2000/svg}a"]
+    assert [link.get("href") for link in links] == [WIKI_FILE, CC]
+    assert all(link.get("target") == "_blank" for link in links)
+    assert "".join(credit.itertext()) == f"Illustration by {AUTHOR}, {LICENCE}."
+
+
+def test_credit_is_valid_and_the_audit_skips_it() -> None:
+    doc = _doc()
+    _credit(doc)
+    svg = doc.to_svg()
+    assert [issue for issue in validate_svg_text(svg) if issue.severity == "error"] == []
+    assert 'data-attribution="1"' in svg
+    assert audit_document(doc)["ok"] is True
+
+
+def test_a_second_call_replaces_the_block_and_updates_the_links() -> None:
+    doc = _doc()
+    first = _credit(doc)
+    second = _credit(doc, file_url=WIKI_FILE.replace("Test-", "Renamed-"))
+
+    assert second["id"] == first["id"]
+    blocks = [e for e in doc.svg.iter() if e.get("data-attribution") == "1"]
+    assert len(blocks) == 2  # the reused group and its credit text
+    credit = doc.resolve(str(second["credit_id"]))
+    links = [child for child in credit if child.tag == "{http://www.w3.org/2000/svg}a"]
+    assert links[0].get("href") == WIKI_FILE.replace("Test-", "Renamed-")
+
+
+def test_source_line_sits_above_the_credit() -> None:
+    doc = _doc()
+    result = _credit(doc, source_line="Data: Smith (2020), retrieved from https://example.com")
+    assert result["source_lines"] == ["Data: Smith (2020), retrieved from https://example.com"]
+    source = doc.resolve(str(result["source_ids"][0]))
+    credit = doc.resolve(str(result["credit_id"]))
+    assert float(source.get("y")) < float(credit.get("y"))
+
+
+def test_derivative_lead_wraps_the_adapted_phrase() -> None:
+    doc = _doc()
+    result = _credit(doc, lead="Adapted from Smith (2020) by")
+    credit = doc.resolve(str(result["credit_id"]))
+    links = [child for child in credit if child.tag == "{http://www.w3.org/2000/svg}a"]
+    assert "".join(links[0].itertext()) == f"Adapted from Smith (2020) by {AUTHOR}"
+
+
+def test_author_is_required_and_urls_must_be_https() -> None:
+    doc = _doc()
+    with pytest.raises(InvalidArgument, match="author is required"):
+        _credit(doc, author="  ")
+    with pytest.raises(InvalidArgument, match="file_url must be an https URL"):
+        _credit(doc, file_url="http://example.com/wiki/File:X.svg")
+    with pytest.raises(InvalidArgument, match="licence_url must be an https URL"):
+        _credit(doc, licence_url="ftp://example.com/by-nc-sa")

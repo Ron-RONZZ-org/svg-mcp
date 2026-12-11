@@ -12,10 +12,15 @@ fork adds:
 
 - **`add_math`** — TeX → one path-only `<path>` (matplotlib mathtext, STIX, baseline at `y=0`).
 - **`add_labels`** — real `measure_text` metrics, collision-aware placement, leader lines.
+- **`add_attribution`** — the artwork's built-in credit line at centre-bottom, with two
+  `<a>` links (the File: page and the licence deed). The caller supplies the author and
+  licence (no organisation-specific defaults); `source_line` and `lead` cover a completely
+  redrawn port and a derivative port.
 - **`audit_document`** — canvas bounds, text collisions, text-over-artwork, hand-rolled math,
   upload safety; every error is fatal before export.
 - **`validate_svg`** — static upload-safety check (scripts, event handlers, external `href`,
-  `foreignObject`, embedded SVG documents).
+  `foreignObject`, embedded SVG documents). An `<a>` link to `http(s)` is allowed, matching
+  MediaWiki's SVG upload check.
 - **3D solids** — `add_box3d`, `add_sphere3d`, `add_cone3d`, `add_cylinder3d` (wireframe,
   hidden edges dashed; one shared orthographic projection).
 - **Filesystem confinement** — `SVG_MCP_READ_DIRS` / `SVG_MCP_WRITE_DIRS`; file paths are

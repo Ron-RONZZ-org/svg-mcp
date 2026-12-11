@@ -67,6 +67,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "text_to_path",
         "list_fonts",
         "add_math",
+        "add_attribution",
         # quality
         "audit_document",
         "validate_svg",
@@ -87,6 +88,9 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   labels by hand.
 - Math: `add_math` for any formula inside the figure; never Unicode superscripts or bare
   operators in `<text>`.
+- Attribution: `add_attribution(author=…, file_url=…, licence=…, licence_url=…)` places the
+  built-in credit at centre-bottom (two links: the File: page and the licence deed). Pass
+  `source_line` for a completely redrawn port and `lead="Adapted from … by"` for a derivative.
 - A theme's `[type_scale]` drives text/label/math size from the canvas; an explicit size wins.
 - `audit_document` after building: every error is fatal (canvas overflow, text collisions,
   hand-rolled math, upload-unsafe content); fix and re-audit.
