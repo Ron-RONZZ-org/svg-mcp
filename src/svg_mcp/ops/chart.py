@@ -162,6 +162,11 @@ class TickFormat(BaseModel):
     """Written after the number — after ``%`` and after an SI unit, which are part of the number."""
     thousands: bool = False
     """Group the integer part: ``1204`` → ``1,204``."""
+    factor: float | None = Field(default=None, gt=0)
+    """Divide every label by this before writing it, so a column of numbers can carry a shared
+    multiplier (``· 10⁻⁹``) instead of an exponent per tick. The VALUES are untouched: only the
+    text changes, and the caller is responsible for saying what the divisor was (usually in the
+    axis label). A non-positive factor is refused — a zero divisor is not a scale."""
 
 
 Marker = Literal[
@@ -193,6 +198,9 @@ class Series(BaseModel):
 
     name: str
     values: list[float]
+    errors: list[float] | None = None
+    """A symmetric half-width per value — the 95 % CI a bar is read with. Same length as
+    ``values``; drawn as a whisker through the bar's end, capped."""
 
 
 class PointSeries(BaseModel):
@@ -202,6 +210,12 @@ class PointSeries(BaseModel):
 
     name: str
     points: list[tuple[float, float]]
+    errors: list[float] | None = None
+    """A symmetric y half-width per point — the CI a mean is read with, drawn as a capped
+    whisker through the mark. Same length as ``points``."""
+    labels: list[str] | None = None
+    """A text label per point (an element symbol, a station name). Same length as ``points``;
+    drawn beside its mark when the chart's data model turns ``point_labels`` on."""
     sizes: list[float] | None = None
     """A size per point — the bubble channel, one number per mark and never a different count.
 
@@ -211,6 +225,31 @@ class PointSeries(BaseModel):
     the number looks like twice the quantity). Without one they are radii, in user units, already
     decided by the caller.
     """
+
+    @model_validator(mode="after")
+    def _errors_match_points(self) -> PointSeries:
+        if self.errors is None:
+            return self
+        if len(self.errors) != len(self.points):
+            raise ValueError(
+                f"series {self.name!r} has {len(self.errors)} error bars but "
+                f"{len(self.points)} points — a whisker belongs to one reading"
+            )
+        if any(error < 0 or not math.isfinite(error) for error in self.errors):
+            raise ValueError(
+                f"series {self.name!r} has a negative or non-finite error; a half-width cannot "
+                "be below zero"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _labels_match_points(self) -> PointSeries:
+        if self.labels is not None and len(self.labels) != len(self.points):
+            raise ValueError(
+                f"series {self.name!r} has {len(self.labels)} labels but {len(self.points)} "
+                "points — every label names a mark, so the counts must agree"
+            )
+        return self
 
     @model_validator(mode="after")
     def _sizes_match_points(self) -> PointSeries:
@@ -304,6 +343,11 @@ class BarData(BaseModel):
                     f"series {entry.name!r} has {len(entry.values)} values but there are "
                     f"{len(self.categories)} categories — a bar chart needs one per category"
                 )
+            if entry.errors is not None and len(entry.errors) != len(self.categories):
+                raise ValueError(
+                    f"series {entry.name!r} has {len(entry.errors)} error bars but there are "
+                    f"{len(self.categories)} categories"
+                )
         if self.waterfall:
             if len(self.series) != 1:
                 raise ValueError(
@@ -360,6 +404,8 @@ class LineData(BaseModel):
     """Draw the marks unfilled: the series' stroke, a hollow middle. The second encoding a chart
     needs to survive greyscale — shape and fill together tell two series apart where one hue
     against another does not. ``plus``/``cross`` are stroked whatever this says."""
+    point_labels: bool = False
+    """Write each series' ``labels`` beside its mark. Off by default; a labelled scatter sets it."""
     markevery: int | None = Field(default=None, ge=1)
     """Put a mark on every nth point, counting from the first. What keeps a 400-point series
     readable: the LINE stays complete, only the marks thin out. None (or 1) marks every point."""
@@ -386,6 +432,25 @@ class LineData(BaseModel):
         return self
 
 
+class FitLine(BaseModel):
+    """A straight reading OF the data — a regression, a law — in DATA coordinates.
+
+    Two endpoints, because a fit that is not straight is a line series and not a fit. Drawn
+    behind the marks, in the theme's ``fit`` role, and clipped to the plot rect: it is a
+    statement about where the points fall, not a third series with a palette slot.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, use_attribute_docstrings=True)
+
+    start: tuple[float, float] = Field(alias="from")
+    """One end, as ``(x, y)`` in the chart's own data units."""
+    end: tuple[float, float] = Field(alias="to")
+    """The other end. The pair is drawn as one segment; ordering does not matter."""
+    label: str = ""
+    """What to call it in a legend. The line itself carries no text — a fit line writes its
+    name in the key, not across the data."""
+
+
 class ScatterData(BaseModel):
     """Numeric-x points, one mark per datum and no line joining them."""
 
@@ -402,6 +467,12 @@ class ScatterData(BaseModel):
     open: bool = False
     """Draw the marks unfilled — see :attr:`LineData.open`. On a crowded scatter it is also what
     lets overlapping marks stay countable."""
+    point_labels: bool = False
+    """Write each series' ``labels`` beside its mark — the element symbols on a periodic-trend
+    figure, the station names on a map. Off by default; the labels must be supplied."""
+    fit: FitLine | None = None
+    """A straight fit drawn behind the marks, in data units. One per chart: a second straight
+    reading is a second series, or a second chart."""
     value_labels: bool = False
     """Write each point's y value above its mark."""
     value_format: TickFormat | None = None
@@ -670,6 +741,10 @@ class AxesSpec(BaseModel):
     scale: Literal["linear", "log"] = "linear"
     """The value (y) axis's scale. ``log`` needs strictly positive data AND limits, and draws
     bars from the axis minimum rather than from zero — there is no zero on a log axis."""
+    x_scale: Literal["linear", "log"] = "linear"
+    """The numeric x axis's scale (line/scatter only; a bar's x is categorical). ``log`` needs
+    strictly positive x AND x-limits, and puts the ticks on decades rather than on a 1/2/5
+    ladder. Independent of ``scale``: a log-log plot sets both."""
     ticks: int | list[float] | None = None
     """A target COUNT of value-axis ticks, or the exact values to tick at (those outside the
     range are dropped rather than refused). Omit for the standard five-ish."""
@@ -938,6 +1013,10 @@ def format_tick(value: float, fmt: TickFormat | None = None) -> str:
     """
     if fmt is None:
         return _trim(f"{value:.{_PLAIN_DECIMALS}f}")
+    if fmt.factor is not None:
+        # The divisor is display-only: it is what lets a column of numbers carry one shared
+        # multiplier (``· 10⁻⁹``) instead of an exponent on every rung.
+        value = value / fmt.factor
     unit = ""
     if fmt.style == "percent":
         text = f"{value * 100.0:.{_PLAIN_DECIMALS if fmt.decimals is None else fmt.decimals}f}"
@@ -1763,6 +1842,32 @@ def _line(doc: Document, parent: str, a: Point, b: Point, classes: Sequence[str]
     )
 
 
+_CAP = 4.0
+"""Half the width of a whisker's cap, in px. Small: a cap is a reading's edge, not a bar."""
+
+
+def _whisker(
+    doc: Document,
+    parent: str,
+    classes: Sequence[str],
+    centre: float,
+    low: float,
+    high: float,
+    *,
+    horizontal: bool,
+) -> None:
+    """One error bar: the interval plus a cap at each end. Caps lie ACROSS the interval."""
+    near, far = sorted((low, high))
+    if horizontal:
+        _line(doc, parent, (near, centre), (far, centre), classes)
+        for at in (near, far):
+            _line(doc, parent, (at, centre - _CAP), (at, centre + _CAP), classes)
+    else:
+        _line(doc, parent, (centre, near), (centre, far), classes)
+        for at in (near, far):
+            _line(doc, parent, (centre - _CAP, at), (centre + _CAP, at), classes)
+
+
 def _polyline(doc: Document, parent: str, points: list[Point], classes: Sequence[str]) -> None:
     _part(
         doc,
@@ -2181,6 +2286,8 @@ class BarLayout:
     bands: tuple[tuple[Band, ...], ...]
     y_ticks: tuple[tuple[float, str], ...]
     x_ticks: tuple[tuple[float, str], ...]
+    errors: tuple[tuple[float, ...], ...] = ()
+    """``[series][category]`` half-widths, in drawing order; 0 where a series has no CI."""
     waterfall: bool = False
     """Each bar floats from the running total rather than growing from the origin."""
     y_minor: tuple[float, ...] = ()
@@ -2278,6 +2385,16 @@ def _bar_layout(spec: ChartSpec, *, font: str, sizes: Sizes) -> BarLayout:
     order = order_indices(data.categories, keys, data.order)
     categories = [data.categories[index] for index in order]
     values = [[row[index] for index in order] for row in rows]
+    # A whisker is a half-width around ONE reading. A stack or a normalized bar is a sum or a
+    # share, so its parts have no single interval to draw; a waterfall's bars are steps in a
+    # running total. In all three the interval is dropped rather than attached to the wrong end.
+    if data.stacked or data.waterfall or data.normalized:
+        errors = [[0.0] * len(categories) for _ in data.series]
+    else:
+        errors = [
+            [(entry.errors[index] if entry.errors else 0.0) for index in order]
+            for entry in data.series
+        ]
     if data.normalized:
         values = normalize_stacks(values)
     segments: list[tuple[Segment, ...]]
@@ -2366,6 +2483,7 @@ def _bar_layout(spec: ChartSpec, *, font: str, sizes: Sizes) -> BarLayout:
         categories=tuple(categories),
         order=tuple(order),
         values=tuple(tuple(row) for row in values),
+        errors=tuple(tuple(row) for row in errors),
         segments=tuple(segments),
         bands=tuple(tuple(row) for row in bands),
         y_ticks=tuple(category_ticks if horizontal else value_ticks),
@@ -2416,6 +2534,7 @@ def _points_layout(spec: ChartSpec, *, font: str, sizes: Sizes) -> PointLayout:
         raise InvalidArgument("a line or scatter chart needs point-series data")
     axes = spec.axes or _DEFAULT_AXES
     log = axes.scale == "log"
+    log_x = axes.x_scale == "log"
     area = isinstance(data, LineData) and data.area
     (x_lo, x_hi), (y_lo, y_hi) = _point_span(data.series)
     y_axis = resolve_axis(
@@ -2432,6 +2551,7 @@ def _points_layout(spec: ChartSpec, *, font: str, sizes: Sizes) -> PointLayout:
         [x_lo, x_hi],
         lo_pin=axes.x_min,
         hi_pin=axes.x_max,
+        log=log_x,
         ticks=axes.x_ticks,
         fmt=axes.x_tick_format,
         invert=axes.invert_x,
@@ -2868,6 +2988,18 @@ def _draw_bar(
                 style={"stroke": "none", **fill},
                 classes=(),
             )
+            if paint < len(layout.errors) and layout.errors[paint][category] > 0:
+                half = layout.errors[paint][category]
+                value = layout.values[paint][category]
+                _whisker(
+                    doc,
+                    parent,
+                    [*classes, *_hooks(doc, theme, "error")],
+                    layout.centre(layout.band(category, geom)),
+                    layout.map_value(value - half),
+                    layout.map_value(value + half),
+                    horizontal=layout.horizontal,
+                )
 
     def _series_group(slot: int) -> str:
         series = _group(doc, group)
@@ -3102,6 +3234,28 @@ def _draw_points(
     stride = data.markevery or 1 if isinstance(data, LineData) else 1
     if isinstance(data, LineData) and data.bands:
         _draw_series_bands(doc, group, theme, data, layout, step=step, clip=clip)
+    if isinstance(data, ScatterData) and data.fit is not None:
+        # A fit is a reading OF the marks, so it goes behind them. It is clipped to its own rect
+        # rather than only when an axis is pinned: a regression on data inside the frame can
+        # still run past the frame, and a trend line drawn over the axis is a lie about the range.
+        fit_clip = clip or _clip_to_plot(doc, group, plot)
+        fit_group = _group(doc, group)
+        fit_id = str(fit_group.get_id())
+        if fit_clip is not None:
+            fit_group.set("clip-path", f"url(#{fit_clip})")
+        _line(
+            doc,
+            fit_id,
+            (
+                plot.map_x(data.fit.start[0], x_axis.scale),
+                plot.map_y(data.fit.start[1], y_axis.scale),
+            ),
+            (
+                plot.map_x(data.fit.end[0], x_axis.scale),
+                plot.map_y(data.fit.end[1], y_axis.scale),
+            ),
+            _hooks(doc, theme, "fit"),
+        )
     for index in range(len(data.series)):
         series = _group(doc, group)
         series_id = str(series.get_id())
@@ -3149,6 +3303,21 @@ def _draw_points(
                     unfilled=data.open,
                     classes=classes,
                 )
+                points = data.series[index]
+                error = points.errors[where] if points.errors else 0.0
+                if error:
+                    value = points.points[where][1]
+                    _whisker(
+                        doc,
+                        series_id,
+                        [*classes, *_hooks(doc, theme, "error")],
+                        at[0],
+                        plot.map_y(value - error, y_axis.scale),
+                        plot.map_y(value + error, y_axis.scale),
+                        horizontal=False,
+                    )
+    if data.point_labels:
+        _draw_point_text(doc, group, theme, data, layout, font=font, sizes=sizes)
     _draw_references(
         doc,
         group,
@@ -3293,6 +3462,59 @@ def _draw_point_labels(
                 baseline="central",
                 classes=classes,
             )
+
+
+def _draw_point_text(
+    doc: Document,
+    group: str,
+    theme: str | None,
+    data: LineData | ScatterData,
+    layout: PointLayout,
+    *,
+    font: str,
+    sizes: Sizes,
+) -> None:
+    """Each point's own NAME, written beside its mark — an element symbol, a station.
+
+    Anchored to the mark's edge and flipped to the left near the right of the plot, so a label
+    never runs out of the frame. It is deliberately a simple offset and not the annotation
+    module's collision solver: a chart that needs real placement calls ``add_labels`` on the
+    datum, which is the tool that owns that job.
+    """
+    parent = str(_group(doc, group).get_id())
+    classes = _hooks(doc, theme, "value-label")
+    plot = layout.plot
+    for index, entry in enumerate(data.series):
+        if not entry.labels:
+            continue
+        for where, at in enumerate(layout.placed[index]):
+            text = entry.labels[where]
+            if not text:
+                continue
+            radius = layout.radius(index, where)
+            x, y = at
+            width = measure_label(text, font, sizes.value_label)[0]
+            left = x + radius + 3.0
+            if left + width > plot.x + plot.w:
+                _text(
+                    doc,
+                    parent,
+                    text,
+                    (x - radius - 3.0, y),
+                    anchor="end",
+                    baseline="central",
+                    classes=classes,
+                )
+            else:
+                _text(
+                    doc,
+                    parent,
+                    text,
+                    (left, y),
+                    anchor="start",
+                    baseline="central",
+                    classes=classes,
+                )
 
 
 def _draw_histogram(

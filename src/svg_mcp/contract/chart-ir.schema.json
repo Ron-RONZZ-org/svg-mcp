@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ronzz.org/contracts/chart-ir/1",
+  "title": "Chart IR",
+  "description": "A chart recovered from a figure or an image: the data, the two axes, the series names and the straight fit, in data units. Produced by the figures service (digitize_chart) and consumed by svg-mcp (add_chart_from_ir). The extractor decides the chart type; the renderer never infers it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "chart", "x", "y", "series"],
+  "properties": {
+    "contract": {
+      "const": "chart-ir/1",
+      "description": "Contract version. A consumer refuses an unknown major rather than guessing."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the data came from. Provenance, not rendering input.",
+      "properties": {
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "kind": { "enum": ["raster", "pdf", "svg"] },
+        "mode": {
+          "enum": ["points", "trace"],
+          "description": "points: discrete marks were located. trace: a dense curve was traced down the image columns."
+        },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "plot_rect": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "The plot area in the source image, [x0, y0, x1, y1]."
+        }
+      }
+    },
+    "chart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["scatter", "line"],
+          "description": "scatter for discrete marks, line for a traced curve. Bar and histogram charts are not part of contract 1."
+        },
+        "title": { "type": "string" },
+        "marker": {
+          "enum": ["circle", "square", "diamond", "triangle", "tri_down", "plus", "cross", "star", "none"]
+        },
+        "open": { "type": "boolean" },
+        "marker_size": { "type": "number", "exclusiveMinimum": 0 },
+        "point_labels": {
+          "type": "boolean",
+          "description": "Draw each series' labels beside its marks."
+        }
+      }
+    },
+    "x": { "$ref": "#/$defs/axis" },
+    "y": { "$ref": "#/$defs/axis" },
+    "series": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/series" }
+    },
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A straight reading of the data, in data units.",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "$ref": "#/$defs/point" },
+        "to": { "$ref": "#/$defs/point" },
+        "label": { "type": "string" }
+      }
+    },
+    "legend": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/legend_entry" }
+    },
+    "width": { "type": "number", "exclusiveMinimum": 0 },
+    "height": { "type": "number", "exclusiveMinimum": 0 }
+  },
+  "$defs": {
+    "axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The whole axis title, unit and multiplier included (e.g. \"Cohesive energy ΔH (J·mol⁻¹) · 10⁻⁹\")."
+        },
+        "scale": { "enum": ["linear", "log"] },
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] },
+        "ticks": {
+          "type": ["array", "null"],
+          "items": { "type": "number" },
+          "description": "Explicit tick values, in data units. Null lets the renderer choose."
+        },
+        "factor": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "Divide tick labels by this before writing them, so one shared multiplier replaces an exponent per tick. Values are untouched."
+        },
+        "decimals": { "type": ["integer", "null"], "minimum": 0, "maximum": 10 }
+      }
+    },
+    "series": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "points"],
+      "properties": {
+        "name": { "type": "string" },
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/point" }
+        },
+        "labels": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "One label per point when the chart names its marks."
+        },
+        "errors": {
+          "type": ["array", "null"],
+          "items": { "type": "number", "minimum": 0 },
+          "description": "One symmetric y half-width per point (a CI). Same length as points."
+        },
+        "source_colour": {
+          "type": ["string", "null"],
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "The colour the mark had in the source image. Provenance only; the renderer uses the house palette."
+        }
+      }
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "legend_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": { "type": "string" },
+        "swatch": {
+          "type": "string",
+          "description": "A chart slot (series-1), a materialized theme class (house-fit), or a diagram kind."
+        },
+        "form": { "enum": ["rect", "line"] }
+      }
+    }
+  }
+}

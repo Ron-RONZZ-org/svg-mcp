@@ -30,6 +30,8 @@ dependencies = [
   "fastmcp>=4.2.6,<5",
   "pydantic>=2.7",
   "pydantic-settings>=2.2",
+  # The pinned chart-ir/1 contract is validated at the boundary (add_chart_from_ir).
+  "jsonschema>=4.20",
   "lxml>=5.0",
   "pillow>=10.0",
   # CSS tokenizer/parser for the theme engine (parse -> lint -> namespace -> re-serialize).

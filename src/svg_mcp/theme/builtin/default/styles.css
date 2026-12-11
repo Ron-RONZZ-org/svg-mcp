@@ -630,6 +630,12 @@
   font-size: var(--chart-value-label-size);
 }
 
+/** An error bar: a mean's interval, drawn as a whisker with caps. The series class paints it. */
+.error {
+  stroke-width: 0.8px;
+  fill: none;
+}
+
 /** A reference line: a threshold, a target, last year's number. Dashed and half-strength, so it
  * reads as a statement ABOUT the data rather than as another series in it. */
 .reference {

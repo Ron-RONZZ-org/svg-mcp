@@ -49,6 +49,7 @@ from .chart import (
     add_chart,
     edit_chart,
 )
+from .chart_ir import ChartFromIR, add_chart_from_ir
 from .construct import (
     add_circle,
     add_ellipse,
@@ -286,6 +287,8 @@ __all__ = [
     "SparklineData",
     "TickFormat",
     "add_chart",
+    "add_chart_from_ir",
+    "ChartFromIR",
     "edit_chart",
     # annotation facades
     "Align",

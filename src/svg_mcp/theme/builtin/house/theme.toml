@@ -9,7 +9,7 @@
 name = "house"
 
 [serves]
-categories = ["shape", "text", "connector"]
+categories = ["shape", "text", "connector", "chart"]
 roles = ["title", "subtitle", "label", "caption"]
 
 # Canvas-relative type: size = multiple × min(canvas width, canvas height). Applied only on
