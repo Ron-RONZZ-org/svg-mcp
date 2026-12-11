@@ -19,7 +19,37 @@
   --size-subtitle: 15px;
   --size-label: 13px;
   --size-caption: 10px;
+
+  /* --- charts -----------------------------------------------------------
+   * The house plot palette: navy, amber, orange, teal, grey, in that order — the
+   * ronzz.ORG scientific-figure palette. Series 6-8 exist so a chart that asks for
+   * more than five still renders; past five the chart is the problem, not the palette.
+   */
+  --series-1: #1f4e79;
+  --series-2: #b45309;
+  --series-3: #c55a11;
+  --series-4: #2e7d6f;
+  --series-5: #909090;
+  --series-6: #6d4c7d;
+  --series-7: #8a8f95;
+  --series-8: #2f5d50;
+
+  /* A grid is a ruler, not a mark: lighter than any series colour. */
+  --chart-grid: #dcdcdc;
+  --chart-zero: #333333;
+
+  /* Chart type, in px. The chart facade MEASURES its margins with these, so a change
+   * here moves the plot indent with the labels instead of clipping them. */
+  --chart-tick-size: 10px;
+  --chart-axis-label-size: 11px;
+  --chart-title-size: 12.5px;
+  --chart-value-label-size: 9px;
+  --chart-reference-label-size: 9px;
+  --chart-gap: 8px;
+  --chart-donut-center-size: 20px;
+  --chart-donut-subtext-size: 10px;
 }
+
 
 /** A shape: an ink outline by default; a model-set fill wins. */
 .shape {
@@ -78,4 +108,194 @@
 .ground {
   fill: var(--canvas);
   stroke: none;
+}
+
+/* --- charts ------------------------------------------------------------
+ *
+ * The house serves the chart category as well as the illustration primitives: a chart has no
+ * unthemed tradition to protect, and a house figure has to be the house palette or it is not a
+ * house figure. `.chart` is worn by the facade GROUP, so everything inside inherits the type;
+ * the part rules below say what each piece of the plot is. Every `.series-N` sets BOTH fill and
+ * stroke to the same token — a bar is a fill, a line is a stroke, and one class serves both.
+ */
+
+
+/** A chart facade: the group every plot is built inside. Sets the type the whole plot reads in. */
+.chart {
+  font-family: var(--font);
+}
+
+/** Bars: axis-aligned rectangles and a rectangular grid, so nothing here wants antialiasing —
+ * snapping the edges to the pixel grid is what stops a 1px gridline rendering as two grey ones
+ * and a bar's edge as a soft smear. It is a per-kind call: the round marks of the other plots
+ * would look ragged under the same rule. */
+.chart--bar {
+  shape-rendering: crispEdges;
+}
+
+/** A sparkline: a bare trend line with no frame, drawn a little heavier so it survives at 32px. */
+.chart--sparkline {
+  stroke-width: var(--stroke-width);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/** The two axis lines. Ink, hairline — the frame of the plot, not part of the data. */
+.axis {
+  stroke: var(--ink);
+  stroke-width: var(--stroke-width-hairline);
+  fill: none;
+}
+
+/** A horizontal gridline at a tick. Light enough to read behind the data, never in front. */
+.gridline {
+  stroke: var(--chart-grid);
+  stroke-width: var(--stroke-width-hairline);
+  fill: none;
+}
+
+/** A tick mark: the short rule OUTSIDE the plot that says where a tick actually falls. Drawn in
+ * the axis's own ink, because a tick mark is part of the ruler and not part of the grid — the
+ * gridline crossing the plot at the same value is the lighter half of the same statement. */
+.tick {
+  stroke: var(--ink);
+  stroke-width: var(--stroke-width-hairline);
+  fill: none;
+}
+
+/** A MINOR tick mark: the subdivision between two majors, drawn at half the major's length. It
+ * wears `.tick` as well, so it is the same ink by default — the length is what tells the two
+ * apart, because a minor tick is the same ruler at a finer reading and not a different statement.
+ * Lightened here so a dense subdivision does not out-weigh the numbers it sits under. */
+.tick-minor {
+  stroke-opacity: 0.55;
+}
+
+/** A gridline at a MINOR tick. Fainter than the major grid it subdivides — it has to be readable
+ * as spacing without ever competing with the line that carries a label. */
+.gridline-minor {
+  stroke-opacity: 0.5;
+}
+
+/** The dashed rule joining one waterfall bar's end to the next one's start: what says the bars
+ * are one running total rather than five unrelated floats. Dashed and faint, like a reference
+ * line, because it is scenery the bars are read along and not a quantity of its own. */
+.waterfall-connector {
+  stroke: var(--ink);
+  stroke-opacity: 0.45;
+  stroke-width: var(--stroke-width-hairline);
+  stroke-dasharray: 3 2;
+  fill: none;
+}
+
+/** A tick label: the number on the y axis, the category on the x. Small and muted. */
+.tick-label {
+  fill: var(--ink-muted);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-tick-size);
+}
+
+/** An axis title: what the axis MEASURES. One step up from the ticks it names. */
+.axis-label {
+  fill: var(--ink-muted);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-axis-label-size);
+}
+
+/** A chart's title, centered above its plot. The one piece of a chart set in full ink. */
+.chart-title {
+  fill: var(--ink);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-title-size);
+  font-weight: 600;
+}
+
+/** A value written on the data: a bar's number at its end, a point's above its mark, a donut
+ * slice's outside the ring. Full ink rather than the ticks' muted grey — it IS the datum, where
+ * a tick is only the ruler beside it — but a size down, because it sits among the marks. */
+.value-label {
+  fill: var(--ink);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-value-label-size);
+}
+
+
+/** A reference BAND — the same statement with a width to it (a tolerance, a target range). It
+ * comes after `.reference` deliberately: a band wears both classes, and this is the half that
+ * turns the dashed rule into a wash. */
+.reference-band {
+  fill: var(--ink);
+  fill-opacity: 0.08;
+  stroke: none;
+}
+
+/** What a reference line is called, right-aligned at the end of it. */
+.reference-label {
+  fill: var(--ink-muted);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-reference-label-size);
+}
+
+/** The number in a donut's hole — the KPI the ring is there to break down. */
+.donut-center {
+  fill: var(--ink);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-donut-center-size);
+  font-weight: 600;
+}
+
+/** The caption under it: what the number is OF. */
+.donut-subtext {
+  fill: var(--ink-muted);
+  stroke: none;
+  font-family: var(--font);
+  font-size: var(--chart-donut-subtext-size);
+}
+
+/** Series 1 — the house first colour: single-series bars, lines, and every sparkline. */
+.series-1 { fill: var(--series-1); stroke: var(--series-1); }
+/** Series 2. */
+.series-2 { fill: var(--series-2); stroke: var(--series-2); }
+/** Series 3. */
+.series-3 { fill: var(--series-3); stroke: var(--series-3); }
+/** Series 4. */
+.series-4 { fill: var(--series-4); stroke: var(--series-4); }
+/** Series 5. */
+.series-5 { fill: var(--series-5); stroke: var(--series-5); }
+/** Series 6. */
+.series-6 { fill: var(--series-6); stroke: var(--series-6); }
+/** Series 7. */
+.series-7 { fill: var(--series-7); stroke: var(--series-7); }
+/** Series 8 — the last before the palette repeats. Past eight, re-think the chart. */
+.series-8 { fill: var(--series-8); stroke: var(--series-8); }
+
+/** An error bar: the interval a mean is read with. The series class paints it; this sets the
+ * weight so a whisker reads as a measure and not as a second series. */
+.error {
+  stroke-width: 0.8px;
+  fill: none;
+}
+
+/** A fitted line or trend rule: the same ink as the axis, one step heavier than a gridline.
+ * Solid, because it is a reading of the data and not scenery the data is measured against. */
+.fit {
+  stroke: var(--ink-muted);
+  stroke-width: 0.9px;
+  fill: none;
+}
+
+/** A reference line: a threshold, a target. Dashed and half-strength, drawn in the house
+ * zero/reference colour rather than the ink, so it reads as a statement ABOUT the data. */
+.reference {
+  stroke: var(--chart-zero);
+  stroke-opacity: 0.6;
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  fill: none;
 }

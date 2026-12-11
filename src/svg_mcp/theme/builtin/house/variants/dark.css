@@ -12,4 +12,9 @@
   --ink-muted: #b8c4cc;
   --stroke: #e8f1f8;
   --stroke-hidden: #7f9dae;
+
+  /* Charts on the dark ground: the series hues stay (they are the figure's identity),
+   * the ruler and the reference drop back to the dark ink scale. */
+  --chart-grid: #2c4354;
+  --chart-zero: #c9d6df;
 }
