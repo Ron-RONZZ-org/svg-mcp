@@ -1,8 +1,10 @@
 """Static SVG safety checks used before a figure is uploaded to RonzzWikiBase.
 
 MediaWiki refuses (or strips) active content on upload: scripts, event handlers, external
-references, embedded SVG documents and ``foreignObject``. This module reports those constructs
-from the serialized SVG so a model can fix the document before the upload round-trip.
+references, embedded SVG documents and ``foreignObject``. It makes one exception, mirrored
+here: an ``<a>`` element may link to ``http(s)`` (the SVG upload check allows it), so a credit
+line can point at its File: page and licence deed. This module reports those constructs from
+the serialized SVG so a model can fix the document before the upload round-trip.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ XLINK = "http://www.w3.org/1999/xlink"
 _BANNED_ELEMENTS = {"script", "foreignobject"}
 #: Embedded SVG documents can carry scripts; raster data URIs are safe.
 _SAFE_IMAGE_DATA = re.compile(r"^data:image/(?:png|jpe?g|gif|webp|avif)(?:;|,)", re.IGNORECASE)
+#: MediaWiki allows an ``<a>`` to link to http(s); every other element stays self-contained.
+_HTTP_HREF = re.compile(r"^https?://", re.IGNORECASE)
 _CSS_EXTERNAL = re.compile(r"url\(\s*['\"]?(?!#)([^)'\"]+)", re.IGNORECASE)
 _CSS_IMPORT = re.compile(r"@import\b", re.IGNORECASE)
 
@@ -87,7 +91,12 @@ def validate_svg_text(svg: str) -> list[Issue]:
                 )
             if local in {"href", "xlink:href"}:
                 href = str(value).strip()
-                if href and not href.startswith("#") and not _SAFE_IMAGE_DATA.match(href):
+                if (
+                    href
+                    and not href.startswith("#")
+                    and not _SAFE_IMAGE_DATA.match(href)
+                    and not (tag == "a" and _HTTP_HREF.match(href))
+                ):
                     issues.append(
                         Issue(
                             "error",

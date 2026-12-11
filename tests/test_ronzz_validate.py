@@ -23,6 +23,23 @@ def test_external_href_is_rejected() -> None:
     assert "external-href" in _codes(SVG.format('<image href="https://example.com/x.png"/>'))
 
 
+def test_a_hyperlink_is_allowed() -> None:
+    # MediaWiki's SVG upload check allows an <a> to link to http(s); so does this validator.
+    for scheme in ("https", "http"):
+        svg = SVG.format(f'<a href="{scheme}://example.com/licence"><text>credit</text></a>')
+        assert "external-href" not in _codes(svg), scheme
+
+
+def test_a_relative_hyperlink_is_rejected() -> None:
+    svg = SVG.format('<a href="licence.html"><text>credit</text></a>')
+    assert "external-href" in _codes(svg)
+
+
+def test_a_javascript_hyperlink_is_rejected() -> None:
+    svg = SVG.format('<a href="javascript:alert(1)"><text>credit</text></a>')
+    assert "external-href" in _codes(svg)
+
+
 def test_embedded_svg_document_is_rejected() -> None:
     svg = SVG.format('<image href="data:image/svg+xml;base64,AAAA"/>')
     assert "svg-image" in _codes(svg)
