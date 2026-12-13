@@ -10,6 +10,12 @@ import inkex
 from inkex import BaseElement
 
 from ..model.document import Document
+from ..typeset import FontNotFound, measure_text, parse_font_size
+
+#: Share of the measured line height above the baseline (matches the audit's text boxes).
+_ASCENT_RATIO = 0.8
+
+_TEXT_STYLE_KEYS = ("font-family", "font-size", "font-weight", "font-style", "text-anchor")
 
 # A node in the outline tree: heterogeneous but precisely typed (no Any/object). The 3.12
 # `type` statement makes the self-recursion resolvable by both mypy and pydantic.
@@ -33,6 +39,8 @@ def _is_visual(child: object) -> bool:
 
 def _bbox_xywh(element: object) -> list[float] | None:
     """World-absolute bounding box [x, y, w, h] (ancestor transforms applied), or None."""
+    if _is_text(element):
+        return _text_bbox_xywh(element)
     try:
         parent = element.getparent()  # type: ignore[attr-defined]
         ctm = parent.composed_transform() if parent is not None else None
@@ -42,6 +50,83 @@ def _bbox_xywh(element: object) -> list[float] | None:
     if box is None:
         return None
     return [float(box.left), float(box.top), float(box.width), float(box.height)]
+
+
+def _is_text(element: object) -> bool:
+    return isinstance(element, inkex.TextElement)
+
+
+def _text_style(element: object) -> dict[str, str]:
+    """The typography properties of a text node (inline style first, then attributes)."""
+    style: dict[str, str] = {}
+    raw = getattr(element, "get", lambda _name: None)("style")
+    if raw:
+        for part in str(raw).split(";"):
+            if ":" in part:
+                key, value = part.split(":", 1)
+                style[key.strip().lower()] = value.strip()
+    for key in _TEXT_STYLE_KEYS:
+        attr_value = getattr(element, "get", lambda _name: None)(key)
+        if attr_value is not None:
+            style.setdefault(key, str(attr_value))
+    return style
+
+
+def _text_bbox_xywh(element: object) -> list[float] | None:
+    """Shaped, world-absolute box for a ``<text>``.
+
+    Inkex's ``bounding_box`` has no shaping for text and reports a zero-size point, so a text
+    node's extent is measured with the same font metrics the labels are placed with, then mapped
+    through the node's composed transform. Returns None when the font or position is unavailable.
+    """
+    get = getattr(element, "get", lambda _name: None)
+    x, y = get("x"), get("y")
+    try:
+        content = "".join(str(part) for part in element.itertext())  # type: ignore[attr-defined]
+    except Exception:
+        return None
+    if x is None or y is None or not content.strip():
+        return None
+    style = _text_style(element)
+    family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
+    size = parse_font_size(style.get("font-size"), 16.0)
+    bold = style.get("font-weight", "").strip().lower() in {
+        "bold",
+        "bolder",
+        "600",
+        "700",
+        "800",
+        "900",
+    }
+    italic = style.get("font-style", "").strip().lower() in {"italic", "oblique"}
+    try:
+        width, height = measure_text(
+            content, font_family=family, font_size=size, bold=bold, italic=italic
+        )
+    except FontNotFound:
+        return None
+    anchor = style.get("text-anchor", "start")
+    left = (
+        float(x) - width / 2
+        if anchor == "middle"
+        else float(x) - width
+        if anchor == "end"
+        else float(x)
+    )
+    top = float(y) - height * _ASCENT_RATIO
+    local = (left, top, left + width, top + height)
+    try:
+        ctm = element.composed_transform()  # type: ignore[attr-defined]
+    except Exception:  # pragma: no cover - a detached or transform-less node
+        return None
+    xs: list[float] = []
+    ys: list[float] = []
+    for px in (local[0], local[2]):
+        for py in (local[1], local[3]):
+            moved = ctm.apply_to_point((px, py))
+            xs.append(float(moved[0]))
+            ys.append(float(moved[1]))
+    return [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
 
 
 def _inverse_frame(element: BaseElement) -> inkex.Transform:

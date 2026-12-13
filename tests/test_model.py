@@ -6,7 +6,7 @@ import pytest
 
 from svg_mcp import ops
 from svg_mcp.model import Document
-from svg_mcp.query import get_bbox, outline
+from svg_mcp.query import describe_node, get_bbox, outline
 from svg_mcp.query.outline import OutlineNode
 from svg_mcp.schemas import ShapeStyle
 from svg_mcp.serialize import export_svg
@@ -123,3 +123,17 @@ def test_render_document_end_to_end() -> None:
     result = renderer.render(RenderRequest(svg=export_svg(doc)))
     assert result.png[:8] == b"\x89PNG\r\n\x1a\n"
     assert (result.width, result.height) == (200, 120)
+
+
+def test_describe_reports_a_shaped_bbox_for_text() -> None:
+    """Inkex has no shaping for <text>, so the box must be measured, and must follow transforms."""
+    doc = _doc()
+    ops.add_text(doc, x=20, y=80, content="capillary tube", name="lab", style={"font-size": "20px"})
+    x, y, width, height = describe_node(doc, "lab")["world_bbox"]
+    assert width > 0 and height > 0
+
+    ops.translate_node(doc, "lab", dx=100, dy=0)
+    moved_x, moved_y, moved_w, moved_h = describe_node(doc, "lab")["world_bbox"]
+    assert abs(moved_x - (x + 100)) < 1
+    assert abs(moved_y - y) < 1
+    assert abs(moved_w - width) < 1 and abs(moved_h - height) < 1
