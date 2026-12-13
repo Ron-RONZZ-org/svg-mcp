@@ -7,12 +7,35 @@ inkex-facing and schema-agnostic).
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 import inkex
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 _PAINT_KEYWORDS = {"none", "currentColor", "transparent"}
+
+#: A CSS font-size that is just a number, e.g. "80" — CSS needs a unit, so it means px.
+_BARE_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def _css_font_size(value: str | float) -> str:
+    """Render a font size as a valid CSS length: a bare number (or numeric string) means px.
+
+    ``font-size: 50`` is INVALID CSS (only ``0`` may omit its unit). Strict renderers such as
+    Firefox drop the declaration and fall back to the stylesheet, so a figure that looks right
+    in a lenient renderer (resvg, Chromium, librsvg) renders at the wrong size in the browser.
+    Normalising here keeps the emitted declaration valid everywhere. Units (``px``/``em``/``%``
+    /…) pass through untouched.
+    """
+    if isinstance(value, int | float):
+        return f"{value:g}px"
+    text = value.strip()
+    return f"{float(text):g}px" if _BARE_NUMBER.fullmatch(text) else text
+
+
+CssFontSize = Annotated[str | float, AfterValidator(_css_font_size)]
+"""A font size that is always a valid CSS length: ``"80px"``, ``"2em"``, ``80`` → ``"80px"``."""
 
 
 def _css_alias(field_name: str) -> str:
@@ -69,7 +92,7 @@ class ShapeStyle(BaseModel):
     clip_rule: Literal["nonzero", "evenodd"] | None = None
     # Typography (apply to text/tspan/textPath; ignored by other shapes).
     font_family: str | None = None
-    font_size: str | float | None = None  # "80px"/"2em"/"80", or a bare number (px)
+    font_size: CssFontSize | None = None  # "80px"/"2em"/"80" (a bare number means px)
     font_weight: str | None = None  # e.g. "bold", "400", "700"
     font_style: Literal["normal", "italic", "oblique"] | None = None
     text_anchor: Literal["start", "middle", "end"] | None = None
