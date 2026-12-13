@@ -27,10 +27,10 @@ def set_background(
     collision both skip it. The rect is idempotent — an existing ground is replaced, and the new
     one is inserted as the first child so call order does not matter.
     """
-    canvas = doc.canvas()
-    if canvas is None:
+    viewbox = doc.viewbox()
+    if viewbox is None:
         raise InvalidArgument("the document has no readable canvas size")
-    width, height = canvas
+    min_x, min_y, width, height = viewbox
 
     for element in list(doc.svg.iter()):
         if element.get(GROUND_ATTR) == "1":
@@ -55,8 +55,8 @@ def set_background(
 
     ref = add_rect(
         doc,
-        x=0,
-        y=0,
+        x=min_x,
+        y=min_y,
         width=width,
         height=height,
         name=name,
