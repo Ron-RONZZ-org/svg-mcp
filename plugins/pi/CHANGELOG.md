@@ -34,6 +34,26 @@ released together under one version. The format follows
 - `validate_svg` allows an `<a>` element to link to `http(s)`, matching MediaWiki's SVG upload
   check; every other element still rejects an external `href`.
 
+### Fixed
+- A numeric `font-size` (e.g. `style={"font-size": 50}`) is emitted as a *valid* CSS length
+  (`50px`). `font-size: 50` is invalid CSS: strict renderers such as Firefox drop the
+  declaration and fall back to the stylesheet's size, so the same SVG rendered at one size in
+  the resvg/Chromium preview and at a much smaller one in the browser (the wiki's viewer).
+- `add_attribution` resets the reused group's `transform`; a re-call after a
+  `scale_node`/`translate_node` no longer compounds the old scale into the freshly fitted
+  credit.
+- `audit_document` measures text collision/overflow boxes through the node's composed
+  transform, so `translate_node`/`scale_node` move the box with the text (previously a warning
+  could never be cleared without re-writing `x`/`y`).
+- `Document.viewbox()` makes the viewBox the authoritative canvas rectangle
+  (`min_x, min_y, width, height`); `set_background`, `add_attribution` and the audit now honour
+  a non-zero-origin viewBox instead of assuming `(0, 0)`.
+- `describe_node`/`bbox` report a shaped box for `<text>` (measured with the label font and
+  mapped through its transform) instead of a zero-size point.
+- The `illustrator` profile exposes `delete_node`, `delete_nodes`, `edit_text`,
+  `edit_text_block` and `restyle`, so a node can be removed or revised instead of hidden with a
+  near-zero scale.
+
 ## [0.12.1] - 2026-12-01
 
 ### Changed
