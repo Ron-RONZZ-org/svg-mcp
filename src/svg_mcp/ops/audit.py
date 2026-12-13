@@ -38,27 +38,10 @@ def _local(tag: object) -> str:
     return str(tag).rsplit("}", 1)[-1]
 
 
-def _canvas(doc: Document) -> tuple[float, float] | None:
-    root = doc.svg
-
-    def number(value: object) -> float | None:
-        if value is None:
-            return None
-        try:
-            return float(str(value).strip().removesuffix("px"))
-        except ValueError:
-            return None
-
-    width, height = number(root.get("width")), number(root.get("height"))
-    if width and height and width > 0 and height > 0:
-        return width, height
-    viewbox = str(root.get("viewBox") or "").replace(",", " ").split()
-    if len(viewbox) == 4:
-        with contextlib.suppress(ValueError):
-            w, h = float(viewbox[2]), float(viewbox[3])
-            if w > 0 and h > 0:
-                return w, h
-    return None
+def _viewbox(doc: Document) -> tuple[float, float, float, float] | None:
+    """The canvas rectangle ``(min_x, min_y, width, height)``: the frame everything is
+    checked in."""
+    return doc.viewbox()
 
 
 def _style_of(element: object) -> dict[str, str]:
@@ -102,6 +85,28 @@ def _overlap(a: Rect, b: Rect) -> bool:
     return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
 
 
+def _to_world_rect(element: object, rect: Rect) -> Rect:
+    """Map a rect measured in a node's OWN frame through its composed transform.
+
+    Text has no ``bounding_box`` (no shaping), so the audit measures its box by hand. That box
+    is in the node's local coordinates; without this step a ``translate_node``/``scale_node``
+    would move the artwork but not the box the audit compares it with, and a real collision
+    could never be cleared (or a false one never resolve).
+    """
+    try:
+        ctm = element.composed_transform()  # type: ignore[attr-defined]
+    except Exception:  # pragma: no cover - a detached or transform-less node
+        return rect
+    xs: list[float] = []
+    ys: list[float] = []
+    for x in (rect[0], rect[2]):
+        for y in (rect[1], rect[3]):
+            moved = ctm.apply_to_point((x, y))
+            xs.append(float(moved[0]))
+            ys.append(float(moved[1]))
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
 def _has_math_ancestor(element: object) -> bool:
     node = getattr(element, "getparent", lambda: None)()
     while node is not None:
@@ -126,13 +131,15 @@ def _in_chart(element: object) -> bool:
     return False
 
 
-def _inside_canvas(rect: Rect, size: tuple[float, float], tolerance: float) -> bool:
-    width, height = size
+def _inside_canvas(
+    rect: Rect, viewbox: tuple[float, float, float, float], tolerance: float
+) -> bool:
+    min_x, min_y, width, height = viewbox
     return (
-        rect[0] >= -tolerance
-        and rect[1] >= -tolerance
-        and rect[2] <= width + tolerance
-        and rect[3] <= height + tolerance
+        rect[0] >= min_x - tolerance
+        and rect[1] >= min_y - tolerance
+        and rect[2] <= min_x + width + tolerance
+        and rect[3] <= min_y + height + tolerance
     )
 
 
@@ -149,7 +156,7 @@ def audit_document(
     text_rects: list[tuple[str, Rect]] = []
     shape_rects: list[tuple[str, Rect]] = []
     text_runs = 0
-    canvas = _canvas(doc)
+    canvas = _viewbox(doc)
 
     for element in doc.svg.iter():
         tag = _local(element.tag)
@@ -169,7 +176,7 @@ def audit_document(
                 with contextlib.suppress(Exception):
                     width, height = _text_metrics(content, style)
                     anchor = style.get("text-anchor", "start")
-                    rect = _rect(float(x), float(y), width, height, anchor)
+                    rect = _to_world_rect(element, _rect(float(x), float(y), width, height, anchor))
                     text_rects.append((str(node_id) if node_id else "", rect))
                     if canvas is not None and not _inside_canvas(rect, canvas, tolerance):
                         errors.append(
@@ -254,6 +261,6 @@ def audit_document(
         "metrics": {
             "text_runs": text_runs,
             "shapes": len(shape_rects),
-            "canvas": {"width": canvas[0], "height": canvas[1]} if canvas else None,
+            "canvas": {"width": canvas[2], "height": canvas[3]} if canvas else None,
         },
     }

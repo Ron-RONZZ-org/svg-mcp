@@ -175,8 +175,13 @@ class Document:
             document.imported_css = str(existing.text or "").strip()
         return document
 
-    def canvas(self) -> tuple[float, float] | None:
-        """The document canvas size ``(width, height)`` in user units, or None if unreadable."""
+    def viewbox(self) -> tuple[float, float, float, float] | None:
+        """The canvas rectangle ``(min_x, min_y, width, height)`` in user units, or None.
+
+        The viewBox is the authoritative user coordinate system (an explicit
+        ``viewBox="-160 0 1560 1490"`` really does start at x=-160); ``width``/``height`` is only
+        the viewport and is the fallback when no usable viewBox is present.
+        """
         root = self.svg
 
         def number(value: object) -> float | None:
@@ -187,19 +192,25 @@ class Document:
             except ValueError:
                 return None
 
-        width = number(root.get("width"))
-        height = number(root.get("height"))
-        if width and height and width > 0 and height > 0:
-            return width, height
         viewbox = str(root.get("viewBox") or "").replace(",", " ").split()
         if len(viewbox) == 4:
             try:
-                vb_width, vb_height = float(viewbox[2]), float(viewbox[3])
+                min_x, min_y, vb_width, vb_height = (float(value) for value in viewbox)
             except ValueError:
-                return None
-            if vb_width > 0 and vb_height > 0:
-                return vb_width, vb_height
+                pass
+            else:
+                if vb_width > 0 and vb_height > 0:
+                    return min_x, min_y, vb_width, vb_height
+        width = number(root.get("width"))
+        height = number(root.get("height"))
+        if width and height and width > 0 and height > 0:
+            return 0.0, 0.0, width, height
         return None
+
+    def canvas(self) -> tuple[float, float] | None:
+        """The document canvas size ``(width, height)`` in user units, or None if unreadable."""
+        box = self.viewbox()
+        return (box[2], box[3]) if box is not None else None
 
     def new_id(self, prefix: str) -> str:
         """Allocate a fresh, document-unique id with the given prefix."""

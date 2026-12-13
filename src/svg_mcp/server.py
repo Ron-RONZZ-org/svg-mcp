@@ -2001,7 +2001,8 @@ def add_text(
         content: The text string.
         parent: Group/layer id (or name); omit for the document root.
         name: Friendly label.
-        style: Font and fill properties (e.g. font-size as "24px").
+        style: Font and fill properties. `font-size` is a CSS length ("24px", "1.5em");
+            a bare number (24) means px and is emitted as "24px".
         transform: Optional SVG transform string.
         role: Theme role for this node (e.g. "title") — attaches the role hook of the
             theme serving that role.

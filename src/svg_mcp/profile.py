@@ -39,6 +39,11 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "scale_node",
         "reparent",
         "duplicate",
+        "delete_node",
+        "delete_nodes",
+        "edit_text",
+        "edit_text_block",
+        "restyle",
         "find",
         "outline",
         "describe_node",
@@ -92,6 +97,9 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   built-in credit at centre-bottom (two links: the File: page and the licence deed). Pass
   `source_line` for a completely redrawn port and `lead="Adapted from … by"` for a derivative.
 - A theme's `[type_scale]` drives text/label/math size from the canvas; an explicit size wins.
+- Revise in place: `edit_text` rewrites a label, `restyle` changes its paint; `delete_node` /
+  `delete_nodes` remove a node outright. Never hide an unwanted node with a near-zero scale —
+  it stays in the file and keeps tripping the audit.
 - `audit_document` after building: every error is fatal (canvas overflow, text collisions,
   hand-rolled math, upload-unsafe content); fix and re-audit.
 - `render_document` to see it, iterate, then `export_svg(path=...)` and `validate_svg`.

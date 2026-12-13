@@ -71,10 +71,10 @@ def add_attribution(
     lead = " ".join(lead.split())
     credit_text = f"{lead} {author}".strip()
 
-    canvas = doc.canvas()
-    if canvas is None:
+    viewbox = doc.viewbox()
+    if viewbox is None:
         raise InvalidArgument("the document has no canvas; create_document(width, height) first")
-    width, height = canvas
+    min_x, min_y, width, height = viewbox
     bottom = (
         margin
         if margin is not None
@@ -89,6 +89,11 @@ def add_attribution(
             f"(needs more than {2 * pad:g} units)"
         )
 
+    # The canvas may not start at the origin (a viewBox with a non-zero min-x/min-y): centre
+    # and bottom-align inside that rectangle, not at (0, 0).
+    centre_x = min_x + width / 2
+    credit_baseline = min_y + height - bottom
+
     source_lines = [line.strip() for line in (source_line or "").splitlines() if line.strip()]
     full_line = f"{credit_text}, {licence}."
     size = _fitted_size(doc, full_line, source_lines, max_width=width - 2 * pad)
@@ -98,8 +103,8 @@ def add_attribution(
             f"even at {MIN_SCALED_SIZE:g}px; widen the canvas or shorten the text"
         )
 
-    top_baseline = height - bottom - _LINE_SPACING * size * len(source_lines)
-    if top_baseline - 0.8 * size < 0:
+    top_baseline = credit_baseline - _LINE_SPACING * size * len(source_lines)
+    if top_baseline - 0.8 * size < min_y:
         raise InvalidArgument(
             "the attribution block does not fit above the bottom margin; increase the canvas height"
         )
@@ -117,6 +122,10 @@ def add_attribution(
         group_element = groups[0]
         for child in list(group_element):
             child.delete()
+        # A re-call REPLACES the block. A transform left on the kept group (from an earlier
+        # `scale_node`/`translate_node`) would also scale the freshly fitted credit, and each
+        # re-call would compound it — so start from an untransformed group.
+        group_element.attrib.pop("transform", None)
         group_element.label = name
         parent_element = group_element.getparent()
         if parent_element is not None:
@@ -130,7 +139,7 @@ def add_attribution(
     for index, line in enumerate(source_lines):
         ref = add_text(
             doc,
-            x=width / 2,
+            x=centre_x,
             y=top_baseline + index * _LINE_SPACING * size,
             content=line,
             parent=group.id,
@@ -143,8 +152,8 @@ def add_attribution(
 
     credit_ref = add_text(
         doc,
-        x=width / 2,
-        y=height - bottom,
+        x=centre_x,
+        y=credit_baseline,
         content="",
         parent=group.id,
         name=f"{name}-credit",
@@ -166,8 +175,8 @@ def add_attribution(
         "source_ids": [ref.id for ref in source_refs],
         "text": full_line,
         "source_lines": source_lines,
-        "x": width / 2,
-        "y": height - bottom,
+        "x": centre_x,
+        "y": credit_baseline,
         "size": size,
         "file_url": file_url,
         "licence_url": licence_url,

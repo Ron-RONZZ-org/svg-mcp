@@ -147,3 +147,13 @@ def test_duplicate_adds_suffix() -> None:
     copy = ops.duplicate(doc, "box")
     assert copy.name == "box-copy"
     assert copy.id != doc.resolve("box").get_id()
+
+
+def test_font_size_is_always_a_valid_css_length() -> None:
+    """A bare number must gain its unit: ``font-size: 50`` is invalid CSS and is DROPPED by
+    strict renderers (Firefox), silently falling back to the stylesheet's size."""
+    assert ShapeStyle(font_size=50).to_style_dict()["font-size"] == "50px"
+    assert ShapeStyle(font_size=50.0).to_style_dict()["font-size"] == "50px"
+    assert ShapeStyle(font_size="50").to_style_dict()["font-size"] == "50px"
+    assert ShapeStyle(font_size="2em").to_style_dict()["font-size"] == "2em"
+    assert ShapeStyle(font_size="150%").to_style_dict()["font-size"] == "150%"
