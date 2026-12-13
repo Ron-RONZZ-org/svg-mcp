@@ -33,5 +33,6 @@ def test_profiles() -> None:
     allowed = active_profile("illustrator")
     assert allowed is not None
     assert "add_math" in allowed
+    assert {"delete_node", "delete_nodes", "edit_text", "restyle"} <= set(allowed)
     with pytest.raises(ValueError):
         active_profile("nope")
