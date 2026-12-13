@@ -108,3 +108,27 @@ def test_author_is_required_and_urls_must_be_https() -> None:
         _credit(doc, file_url="http://example.com/wiki/File:X.svg")
     with pytest.raises(InvalidArgument, match="licence_url must be an https URL"):
         _credit(doc, licence_url="ftp://example.com/by-nc-sa")
+
+
+def test_re_adding_the_credit_resets_a_stale_group_transform() -> None:
+    """A re-call REPLACES the block: a transform left on the reused group (from an earlier
+    scale/translate) must not scale the freshly fitted credit, and must not compound."""
+    from svg_mcp import ops
+
+    doc = _doc()
+    first = _credit(doc)
+    ops.scale_node(doc, str(first["id"]), sx=0.5)
+    assert doc.resolve(str(first["id"])).get("transform")  # the stale scale is there
+
+    second = _credit(doc, lead="Adapted from Smith (2020) by")
+    assert second["id"] == first["id"]  # the group is reused ...
+    assert doc.resolve(str(second["id"])).get("transform") is None  # ... but untransformed
+
+
+def test_credit_centres_inside_a_non_zero_origin_viewbox() -> None:
+    """A viewBox starting at x=-160 is a real canvas: the credit centres in it, not at x=0."""
+    doc = Document.create(600, 400, "-160 0 600 400")
+    load_theme(doc, "house", variant="dark")
+    result = _credit(doc)
+    assert result["x"] == -160 + 600 / 2
+    assert result["y"] == 400 - 12  # 3% of the smaller side
