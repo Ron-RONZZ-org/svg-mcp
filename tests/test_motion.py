@@ -453,6 +453,14 @@ def test_audit_reports_unsampled_path_morph() -> None:
     assert "motion-smil-unsampled" in codes
 
 
+def test_foreign_inline_animation_is_preserved() -> None:
+    doc, rect = _doc_with_rect()
+    rect.style["animation-name"] = "site-spin"  # type: ignore[attr-defined]
+    rect.style["animation-duration"] = "3s"  # type: ignore[attr-defined]
+    svg = doc.to_svg()
+    assert "animation-name:site-spin" in svg
+
+
 def test_materialize_is_idempotent() -> None:
     doc, _rect = _doc_with_rect()
     add_animation(doc, targets="box", keyframes=_fade(), duration=1.0)

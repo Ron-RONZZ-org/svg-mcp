@@ -455,9 +455,12 @@ def _clear_materialized(doc: Document) -> None:
     # silently skips the next element.
     for element in list(doc.svg.iter()):
         style = element.style
-        stale = [prop for prop in style if prop.startswith("animation-")]
-        for prop in stale:
-            del style[prop]
+        names = [part.strip() for part in str(style.get("animation-name", "")).split(",")]
+        # Only OUR bindings are ours to remove (the ``m-`` namespace); a foreign document's
+        # inline animation must survive an export.
+        if names and names != [""] and all(name.startswith(IDENT_PREFIX) for name in names):
+            for prop in [prop for prop in style if prop.startswith("animation-")]:
+                del style[prop]
         marked = [child for child in element if child.get(SMIL_MARKER_ATTR) == "1"]
         for child in marked:
             element.remove(child)

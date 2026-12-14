@@ -154,9 +154,21 @@ class Document:
             self.register_name(name, str(element.get_id()))
         return str(element.get_id())
 
+    def _attached_sheet(self) -> BaseElement | None:
+        """The document's ``<style>`` element IF it is still in the tree.
+
+        ``getElementById`` can return a node a theme op has just detached (inkex caches ids
+        per root, and removing an element does not invalidate the cache), which would let a
+        rewrite mutate an orphan. Scan the live tree instead.
+        """
+        for element in self.svg.iter():
+            if str(element.get("id") or "") == self._STYLESHEET_ID:
+                return element
+        return None
+
     def stylesheet(self) -> BaseElement:
         """Get (or create) the single ``<style>`` element backing named styles."""
-        existing = self.svg.getElementById(self._STYLESHEET_ID)
+        existing = self._attached_sheet()
         if existing is not None:
             return existing
         sheet = inkex.StyleElement()
@@ -181,6 +193,15 @@ class Document:
         motion = self.motion.css()
         if motion:
             blocks.append(motion)
+        if not blocks:
+            # A document that never used a style, a theme or motion keeps NO <style> element:
+            # creating an empty sheet here would change every style-free export. One that
+            # already carries the sheet keeps it (empty) — unloading a theme leaves the sheet
+            # in place, which is the residency contract the theme tests rely on.
+            existing = self._attached_sheet()
+            if existing is not None:
+                existing.set_text("")
+            return
         self.stylesheet().set_text("\n".join(blocks))
 
     @classmethod
