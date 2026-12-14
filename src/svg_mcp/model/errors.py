@@ -34,3 +34,11 @@ class NoSession(SvgMcpError):
 
 class ThemeError(SvgMcpError):
     """A theme could not be discovered, parsed, linted, or materialized."""
+
+
+class MotionError(InvalidArgument):
+    """A motion track, keyframe, or frame request is structurally or semantically wrong.
+
+    Always names the field and the offending value: the tool contract is that a rejected
+    motion call can be fixed from the message alone.
+    """

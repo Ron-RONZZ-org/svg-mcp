@@ -179,18 +179,13 @@ def supersede_imported_style(doc: Document, name: str) -> None:
 
 
 def _sync_stylesheet(doc: Document) -> None:
-    # Imported CSS first — it is whatever the document already carried that no registry speaks
-    # for yet, so it sits under everything the registries do emit (and a rule one of them has
-    # since taken over is not here at all: see `supersede_imported_theme`/`_style`).
-    # Then the theme blocks, in the order they were applied; named styles last, so a style the AI
-    # defined by hand wins the equal-specificity tie against a theme hook.
-    blocks = [doc.imported_css] if doc.imported_css else []
-    blocks.extend(css for css in doc.theme_css.values() if css)
-    blocks.extend(
-        "." + name + " { " + "; ".join(f"{k}:{v}" for k, v in props.items()) + " }"
-        for name, props in doc.styles.items()
-    )
-    doc.stylesheet().set_text("\n".join(blocks))
+    """Rewrite the document's single ``<style>`` sheet from the live registries.
+
+    The assembly (imported CSS → themes → named styles → motion) lives on the Document, because
+    motion is materialised from ``to_svg`` where no ops module is in scope; this stays as the
+    ops-layer spelling its callers already use.
+    """
+    doc.sync_stylesheet()
 
 
 def define_style(doc: Document, name: str, props: Style) -> str:

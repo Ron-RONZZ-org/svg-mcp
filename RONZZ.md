@@ -30,6 +30,12 @@ fork adds:
   canvas-relative `[type_scale]` (text/label/math size from `min(canvas)`, not a fixed px ramp).
 - **`set_background`** — a full-canvas `.ground` rect painted by the theme's `--canvas` (so it
   follows the variant), marked as scenery so label collision and the audit ignore it.
+- **Motion** — `add_animation` / `add_smil_animation` / `list_animations` /
+  `delete_animation` / `render_filmstrip` / `render_document(at=…)`. A track registry on the
+  document emits the `@keyframes` block, the inline binding and the SMIL children, and bakes a
+  frozen frame for preview (resvg runs no animation) — a port of `arikusi/nakkas` (the former
+  `anim-mcp` service), including a `data-svgmcp-motion` stamp for export/import round-trips.
+  Design: [`docs/motion.md`](docs/motion.md).
 
 ## Upstream
 

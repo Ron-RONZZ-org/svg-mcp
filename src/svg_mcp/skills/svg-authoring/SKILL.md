@@ -2,12 +2,12 @@
 name: svg-authoring
 description: >-
   How to author SVG with the svg-mcp tools: drawings, icons, logos, box-and-arrow diagrams,
-  flowcharts, architecture pictures, charts and tables, built as a structured document and
-  checked by rendering. Use it whenever a task would otherwise mean writing SVG markup by
-  hand, placing boxes, arrows or bars by coordinate, or styling shapes one at a time. Covers
-  the session and document contract, the build-render-look loop, the live preview, and
-  references for themes, diagrams, charts, legends and tables, text, styling, effects,
-  editing and export.
+  flowcharts, architecture pictures, charts and tables, and animation, built as a structured
+  document and checked by rendering. Use it whenever a task would otherwise mean writing SVG
+  markup by hand, placing boxes, arrows or bars by coordinate, styling shapes one at a time,
+  or hand-writing CSS keyframes. Covers the session and document contract, the
+  build-render-look loop, the live preview, and references for themes, diagrams, charts,
+  legends and tables, text, styling, effects, editing, motion and export.
 ---
 
 # Authoring SVG with svg-mcp
@@ -46,6 +46,8 @@ Example calls here omit `session_id` and `document_id` for brevity. Every real c
    - a grid of values: `add_table` ([tables](references/annotations.md));
    - a consistent look: `load_theme` first and say what things ARE with `role=`/`kind=`
      ([themes](references/themes.md)).
+   - movement: finish the still, then `add_animation` and check it with `render_filmstrip`
+     ([motion](references/motion.md)).
 4. Add content: `add_rect` / `add_circle` / `add_path` / `add_text` and the other `add_*`
    primitives; `boolean` for union, difference and intersection. To change an existing SVG,
    `import_svg` it, then `find` / `describe_node` and edit in place. Each `add_*` returns the
@@ -85,4 +87,5 @@ Read the one that matches the task before you start it:
 | [references/text.md](references/text.md) | text, multi-line text, fonts, `measure_text`, `text_to_path` |
 | [references/effects.md](references/effects.md) | shadows, glows, bevels, gloss, custom filters |
 | [references/editing.md](references/editing.md) | orienting, targeting by id or name, coordinates, editing in place, transforms |
+| [references/motion.md](references/motion.md) | animation tracks, timing, draw-on, SMIL motion paths, `render_filmstrip`, what frames cannot show |
 | [references/output.md](references/output.md) | rendering, file export, read-only `svg://` resources |

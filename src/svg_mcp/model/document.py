@@ -15,7 +15,8 @@ from pathlib import Path
 import inkex
 from inkex import BaseElement, SvgDocumentElement
 
-from .errors import AmbiguousReference, NodeNotFound
+from .errors import AmbiguousReference, MotionError, NodeNotFound
+from .motion import MotionRegistry
 
 #: The theme-residency stamp written on the root at serialize time (see `Document.to_svg`):
 #: a JSON list of {name, variant, routes} so an export/import round-trip can re-materialize
@@ -94,6 +95,11 @@ class Document:
         # friendly-name -> set of node ids, built lazily from the tree then kept current by the
         # naming ops, so a duplicate-name check is an O(1) dict hit instead of a full-tree scan.
         self._names: dict[str, set[str]] | None = None
+        # Animation tracks. The registry is the single source of truth: the @keyframes block,
+        # the inline binding, the SMIL children and the frame sampler all derive from it (see
+        # model/motion.py). It is materialised on every to_svg(), so restyling cannot strand a
+        # track and preview == export.
+        self.motion = MotionRegistry()
 
     def _name_index(self) -> dict[str, set[str]]:
         if self._names is None:
@@ -148,15 +154,55 @@ class Document:
             self.register_name(name, str(element.get_id()))
         return str(element.get_id())
 
+    def _attached_sheet(self) -> BaseElement | None:
+        """The document's ``<style>`` element IF it is still in the tree.
+
+        ``getElementById`` can return a node a theme op has just detached (inkex caches ids
+        per root, and removing an element does not invalidate the cache), which would let a
+        rewrite mutate an orphan. Scan the live tree instead.
+        """
+        for element in self.svg.iter():
+            if str(element.get("id") or "") == self._STYLESHEET_ID:
+                return element
+        return None
+
     def stylesheet(self) -> BaseElement:
         """Get (or create) the single ``<style>`` element backing named styles."""
-        existing = self.svg.getElementById(self._STYLESHEET_ID)
+        existing = self._attached_sheet()
         if existing is not None:
             return existing
         sheet = inkex.StyleElement()
         self.svg.defs.add(sheet)
         sheet.set_id(self._STYLESHEET_ID)
         return sheet
+
+    def sync_stylesheet(self) -> None:
+        """Rewrite the single ``<style>`` sheet from the live registries, in precedence order.
+
+        Imported CSS first (whatever the document already carried that no registry speaks for),
+        then the theme blocks in the order they were applied, then named styles, then motion.
+        Motion's ``@keyframes`` are last because they are not parsed by the theme pipeline at
+        all (``theme/css.py`` rejects at-rules) and must never be namespaced or rewritten.
+        """
+        blocks = [self.imported_css] if self.imported_css else []
+        blocks.extend(css for css in self.theme_css.values() if css)
+        blocks.extend(
+            "." + name + " { " + "; ".join(f"{k}:{v}" for k, v in props.items()) + " }"
+            for name, props in self.styles.items()
+        )
+        motion = self.motion.css()
+        if motion:
+            blocks.append(motion)
+        if not blocks:
+            # A document that never used a style, a theme or motion keeps NO <style> element:
+            # creating an empty sheet here would change every style-free export. One that
+            # already carries the sheet keeps it (empty) — unloading a theme leaves the sheet
+            # in place, which is the residency contract the theme tests rely on.
+            existing = self._attached_sheet()
+            if existing is not None:
+                existing.set_text("")
+            return
+        self.stylesheet().set_text("\n".join(blocks))
 
     @classmethod
     def create(cls, width: float, height: float, viewbox: str | None = None) -> Document:
@@ -173,6 +219,13 @@ class Document:
         existing = document.svg.getElementById(cls._STYLESHEET_ID)
         if existing is not None:
             document.imported_css = str(existing.text or "").strip()
+        from .motion import restore as _restore_motion
+
+        try:
+            _restore_motion(document)
+        except MotionError as exc:
+            document.import_notes.append(f"motion: {exc}")
+            document.motion = MotionRegistry()
         return document
 
     def viewbox(self) -> tuple[float, float, float, float] | None:
@@ -367,6 +420,10 @@ class Document:
         time) because residency can change after load — unload → export must not resurrect a
         theme on import.
         """
+        from .motion import materialize as _materialize_motion
+
+        _materialize_motion(self)
+
         stamp = [
             {
                 "name": name,
