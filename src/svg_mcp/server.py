@@ -7185,8 +7185,10 @@ def add_math(
     """Typeset a formula and add it at the baseline ``(x, y)`` as a path-only node.
 
     The formula becomes one ``<path>`` of glyph outlines (no ``<text>``, no ``<use>``/``<defs>``,
-    no font dependency). Use it for every mathematical label inside a figure; never place
-    Unicode superscripts or bare operators as text.
+    no font dependency). It carries ``data-math-spec`` (the source TeX + size) and an
+    ``aria-label``, so a re-import recognises the formula rather than a plain path. Use it for
+    every mathematical label inside a figure; never place Unicode superscripts or bare operators
+    as text.
 
     Args:
         tex: The formula, with or without ``$...$``/``\\[...\\]`` delimiters.

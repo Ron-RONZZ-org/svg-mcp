@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from ..math import math_path
 from ..model.document import Document
 from ..model.handles import NodeRef
@@ -47,4 +49,12 @@ def add_math(
     )
     element = doc.resolve(ref.id)
     element.set("data-math", "1")
+    # Keep the source TeX and size beside the flattened outlines so a re-import can recognise
+    # the formula rather than treat it as a plain path, and expose the formula as a label to
+    # standard SVG consumers.
+    element.set(
+        "data-math-spec",
+        json.dumps({"tex": rendered.tex, "size": size}, separators=(",", ":")),
+    )
+    element.set("aria-label", rendered.tex)
     return ref

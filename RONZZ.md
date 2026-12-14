@@ -10,7 +10,9 @@ The Veramiko Illustrator model needs to build SVG through tools (not hand-writte
 `execute_code`) and to typeset formulas inside figures; the wiki rejects upload-unsafe SVG. This
 fork adds:
 
-- **`add_math`** — TeX → one path-only `<path>` (matplotlib mathtext, STIX, baseline at `y=0`).
+- **`add_math`** — TeX → one path-only `<path>` (matplotlib mathtext, STIX, baseline at `y=0`),
+  stamped with `data-math-spec` (source TeX + size) and an `aria-label` so a re-import can tell it
+  from a plain path.
 - **`add_labels`** — real `measure_text` metrics, collision-aware placement, leader lines.
 - **`add_attribution`** — the artwork's built-in credit line at centre-bottom, with two
   `<a>` links (the File: page and the licence deed). The caller supplies the author and
@@ -26,7 +28,9 @@ fork adds:
   `foreignObject`, embedded SVG documents). An `<a>` link to `http(s)` is allowed, matching
   MediaWiki's SVG upload check.
 - **3D solids** — `add_box3d`, `add_sphere3d`, `add_cone3d`, `add_cylinder3d` (wireframe,
-  hidden edges dashed; one shared orthographic projection).
+  hidden edges dashed; one shared orthographic projection). Each solid is one `<g data-solid=…>`
+  carrying its construction parameters, so a re-import recognises the solid instead of seeing
+  unrelated flattened paths.
 - **Filesystem confinement** — `SVG_MCP_READ_DIRS` / `SVG_MCP_WRITE_DIRS`; file paths are
   disabled when unset.
 - **Tool profiles** — `SVG_MCP_PROFILE=illustrator` registers a curated subset.
