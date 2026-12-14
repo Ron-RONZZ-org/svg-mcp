@@ -412,6 +412,30 @@ def _read_params(element: inkex.BaseElement) -> tuple[str, bool, ShapeParams]:
                 "arctype": element.get("sodipodi:arc-type") or "arc",
             },
         )
+    if element.get("data-math") is not None:
+        raw_math = element.get("data-math-spec")
+        if raw_math is not None:
+            try:
+                spec = json.loads(raw_math)
+                return (
+                    "math",
+                    True,
+                    {"tex": str(spec["tex"]), "size": float(spec["size"])},
+                )
+            except (ValueError, TypeError, KeyError):
+                pass  # corrupt spec → fall through and report it as a plain path
+        return "math", True, {}
+    solid = element.get("data-solid")
+    if solid is not None:
+        try:
+            spec = json.loads(solid)
+            kind = str(spec["kind"])
+            params = spec["params"]
+            if not isinstance(params, dict):
+                raise TypeError("solid params must be an object")
+            return "solid", True, {"kind": kind, "params": params}
+        except (ValueError, TypeError, KeyError):
+            pass  # corrupt spec → fall through and report it as a plain group
     vwp = element.get("data-vwp")
     if vwp is not None:
         try:

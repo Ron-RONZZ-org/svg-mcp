@@ -20,11 +20,14 @@ from ..model.errors import InvalidArgument
 from .annotate import LegendItem, PlacedLegend, add_legend
 from .chart import (
     AxesSpec,
+    BarData,
     FitLine,
+    HistogramData,
     LineData,
     PlacedChart,
     PointSeries,
     ScatterData,
+    Series,
     TickFormat,
     add_chart,
 )
@@ -48,6 +51,40 @@ def validate_ir(ir: dict[str, Any]) -> None:
     except jsonschema.ValidationError as error:
         where = "/".join(str(part) for part in error.absolute_path) or "<root>"
         raise InvalidArgument(f"chart IR is invalid at {where}: {error.message}") from error
+    _validate_shape(ir)
+
+
+def _validate_shape(ir: dict[str, Any]) -> None:
+    chart = ir["chart"]
+    kind = chart["kind"]
+    series = ir["series"]
+    if kind == "bar":
+        categories = chart["categories"]
+        for index, entry in enumerate(series):
+            if len(entry["values"]) != len(categories):
+                raise InvalidArgument(
+                    f"chart IR is invalid at series/{index}/values: expected "
+                    f"{len(categories)} values (one per category), got {len(entry['values'])}"
+                )
+            errors = entry.get("errors")
+            if errors is not None and len(errors) != len(entry["values"]):
+                raise InvalidArgument(
+                    f"chart IR is invalid at series/{index}/errors: expected "
+                    f"{len(entry['values'])} error bars, got {len(errors)}"
+                )
+    elif kind == "histogram":
+        edges = chart["bin_edges"]
+        if any(right <= left for left, right in zip(edges, edges[1:], strict=False)):
+            raise InvalidArgument(
+                "chart IR is invalid at chart/bin_edges: bin edges must be strictly ascending"
+            )
+        expected = len(edges) - 1
+        for index, entry in enumerate(series):
+            if len(entry["counts"]) != expected:
+                raise InvalidArgument(
+                    f"chart IR is invalid at series/{index}/counts: expected {expected} "
+                    f"counts (one per bin), got {len(entry['counts'])}"
+                )
 
 
 def _tick_format(spec: dict[str, Any]) -> TickFormat | None:
@@ -81,7 +118,7 @@ def _axes(ir: dict[str, Any]) -> AxesSpec:
     )
 
 
-def _series(ir: dict[str, Any]) -> list[PointSeries]:
+def _point_series(ir: dict[str, Any]) -> list[PointSeries]:
     built: list[PointSeries] = []
     for entry in ir["series"]:
         fields: dict[str, Any] = {
@@ -96,6 +133,19 @@ def _series(ir: dict[str, Any]) -> list[PointSeries]:
     return built
 
 
+def _bar_series(ir: dict[str, Any]) -> list[Series]:
+    built: list[Series] = []
+    for entry in ir["series"]:
+        fields: dict[str, Any] = {
+            "name": entry["name"],
+            "values": [float(value) for value in entry["values"]],
+        }
+        if entry.get("errors") is not None:
+            fields["errors"] = [float(value) for value in entry["errors"]]
+        built.append(Series(**fields))
+    return built
+
+
 def _fit(ir: dict[str, Any]) -> FitLine | None:
     raw = ir.get("fit")
     if raw is None:
@@ -105,12 +155,20 @@ def _fit(ir: dict[str, Any]) -> FitLine | None:
     )
 
 
-def _data(ir: dict[str, Any]) -> ScatterData | LineData:
+def _data(ir: dict[str, Any]) -> BarData | ScatterData | LineData | HistogramData:
     chart = ir["chart"]
     kind = chart["kind"]
+    if kind == "bar":
+        return BarData(categories=list(chart["categories"]), series=_bar_series(ir))
+    if kind == "histogram":
+        entry = ir["series"][0]
+        return HistogramData(
+            counts=[float(value) for value in entry["counts"]],
+            edges=[float(value) for value in chart["bin_edges"]],
+        )
     marker = chart.get("marker", "circle")
     fields: dict[str, Any] = {
-        "series": _series(ir),
+        "series": _point_series(ir),
         "marker": marker,
         "open": bool(chart.get("open", False)),
         "point_labels": bool(chart.get("point_labels", False)),

@@ -130,3 +130,80 @@ def test_a_whisker_belongs_to_one_reading() -> None:
             categories=["a", "b"],
             series=[ops.Series(name="mean", values=[1.0, 2.0], errors=[0.2])],
         )
+
+
+def _bar_ir() -> dict:
+    return {
+        "contract": "chart-ir/1",
+        "chart": {
+            "kind": "bar",
+            "categories": ["low", "high"],
+            "title": "Detection rate",
+        },
+        "x": {"label": "Condition"},
+        "y": {"label": "Detection rate", "scale": "linear", "ticks": [0.0, 0.5, 1.0]},
+        "series": [
+            {
+                "name": "detection",
+                "values": [0.41, 0.63],
+                "errors": [0.07, 0.06],
+                "source_colour": "#1f4e79",
+            }
+        ],
+        "legend": [{"label": "detection", "swatch": "series-1", "form": "rect"}],
+    }
+
+
+def _histogram_ir() -> dict:
+    return {
+        "contract": "chart-ir/1",
+        "chart": {
+            "kind": "histogram",
+            "bin_edges": [0.0, 1.0, 2.0, 3.0],
+            "title": "Distribution",
+        },
+        "x": {"label": "Value", "scale": "linear", "ticks": [0.0, 1.0, 2.0, 3.0]},
+        "y": {"label": "Count", "scale": "linear", "ticks": [0.0, 2.0, 4.0, 6.0]},
+        "series": [{"name": "sample", "counts": [2.0, 6.0, 4.0], "source_colour": "#1f4e79"}],
+    }
+
+
+def test_a_bar_ir_renders_with_categories_and_error_bars() -> None:
+    _, doc = _doc()
+    ops.load_theme(doc, "house")
+    result = ops.add_chart_from_ir(doc, _bar_ir())
+    assert result.chart.w > 0 and result.chart.h > 0
+    assert result.legend is not None
+    text = export_svg(doc)
+    assert "low" in text and "high" in text
+    assert "house-series-1" in text
+    assert "house-error" in text
+    report = audit_document(doc)
+    assert not [item for item in report["errors"] if item["code"] == "math-in-text"]
+
+
+def test_a_histogram_ir_renders_prebinned_counts() -> None:
+    _, doc = _doc()
+    ops.load_theme(doc, "house")
+    result = ops.add_chart_from_ir(doc, _histogram_ir())
+    assert result.chart.w > 0 and result.chart.h > 0
+    text = export_svg(doc)
+    assert "Distribution" in text
+    assert "house-series-1" in text
+    assert 'data-prim="histogram"' in text
+
+
+def test_a_bar_ir_with_wrong_value_count_is_refused() -> None:
+    _, doc = _doc()
+    ir = _bar_ir()
+    ir["series"][0]["values"] = [0.41]
+    with pytest.raises(InvalidArgument, match="series/0/values"):
+        ops.add_chart_from_ir(doc, ir)
+
+
+def test_a_histogram_ir_with_wrong_count_length_is_refused() -> None:
+    _, doc = _doc()
+    ir = _histogram_ir()
+    ir["series"][0]["counts"] = [1.0, 2.0]
+    with pytest.raises(InvalidArgument, match="series/0/counts"):
+        ops.add_chart_from_ir(doc, ir)

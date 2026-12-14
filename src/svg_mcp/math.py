@@ -27,6 +27,8 @@ class MathPath:
     y0: float
     x1: float
     y1: float
+    tex: str
+    """The cleaned TeX source (delimiters stripped), kept for the round-trip stamp."""
 
 
 def _strip_delimiters(tex: str) -> str:
@@ -114,4 +116,4 @@ def math_path(tex: str, size: float, *, fontset: str = MATH_FONTSET) -> MathPath
         raise InvalidArgument("the formula produced no glyphs")
 
     bbox = text_path.get_extents()
-    return MathPath(d=d, x0=bbox.x0, y0=-bbox.y1, x1=bbox.x1, y1=-bbox.y0)
+    return MathPath(d=d, x0=bbox.x0, y0=-bbox.y1, x1=bbox.x1, y1=-bbox.y0, tex=formula)

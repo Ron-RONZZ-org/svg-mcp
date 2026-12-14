@@ -526,22 +526,27 @@ class DonutData(BaseModel):
 
 
 class HistogramData(BaseModel):
-    """Raw observations, binned and counted — the one chart here that computes its own y.
+    """Histogram bars: raw observations, or pre-binned counts and edges.
 
-    That is a deliberate crossing of the "no statistical transforms" fence, and a narrow one:
-    binning is ARITHMETIC (which half-open interval does this number fall in, how many landed
-    there) with one answer, where a density estimate or a kernel has parameters that change the
-    shape of the picture. Density, cumulative counts and KDE stay out.
+    Raw observations are binned and counted here (a deliberate narrow crossing of the "no
+    statistical transforms" fence: binning is arithmetic with one answer). A digitised histogram
+    arrives the other way round — the extractor read bin boundaries and bar heights — so
+    ``counts`` + ``edges`` give the same layout without inventing observations to re-count.
     """
 
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
-    values: list[float] = Field(min_length=1)
-    """The observations themselves — not counts. The chart does the counting."""
+    values: list[float] | None = None
+    """The observations themselves — not counts. The chart does the counting. Omit when
+    supplying pre-binned ``counts`` + ``edges``."""
     bins: int | list[float] = 10
     """A COUNT of equal-width bins across the data's range, or the exact bin EDGES (ascending,
     at least two — n edges make n-1 bins). A degenerate range (every value the same) becomes one
     bin the width the axes use for a flat series: ``max(1, |v| × 0.1)``, centred on the value."""
+    counts: list[float] | None = None
+    """Pre-computed bar heights, one per bin (used with ``edges``; never with ``values``)."""
+    edges: list[float] | None = None
+    """Pre-computed bin EDGES (ascending, at least two; ``len(counts) == len(edges) - 1``)."""
     hatch: bool = False
     """Hatch the bars, for the same print/greyscale reason a bar chart hatches."""
     value_labels: bool = False
@@ -551,6 +556,35 @@ class HistogramData(BaseModel):
 
     @model_validator(mode="after")
     def _bins_are_a_count_or_an_ascending_ladder(self) -> HistogramData:
+        precomputed = self.counts is not None or self.edges is not None
+        if precomputed:
+            if self.counts is None or self.edges is None:
+                raise ValueError("a pre-binned histogram needs both `counts` and `edges`")
+            if self.values is not None:
+                raise ValueError(
+                    "give either `values` (observations) or `counts` + `edges`, not both"
+                )
+            if not self.counts:
+                raise ValueError(f"a histogram needs at least one bin; {self.counts!r} is empty")
+            if len(self.edges) < 2:
+                raise ValueError(
+                    "explicit bins are the EDGES, so there have to be at least two of them to "
+                    "make one bin"
+                )
+            if any(b <= a for a, b in zip(self.edges, self.edges[1:], strict=False)):
+                raise ValueError(f"bin edges have to ascend; {self.edges!r} does not")
+            if len(self.counts) != len(self.edges) - 1:
+                raise ValueError(
+                    f"a histogram needs one count per bin: {len(self.edges)} edges make "
+                    f"{len(self.edges) - 1} bins, but {len(self.counts)} counts were given"
+                )
+            if any(count < 0 for count in self.counts):
+                raise ValueError(f"histogram counts cannot be negative; {self.counts!r}")
+            return self
+        if self.values is None or not self.values:
+            raise ValueError(
+                "a histogram needs observations (`values`) or pre-binned `counts` + `edges`"
+            )
         if isinstance(self.bins, int):
             if self.bins < 1:
                 raise ValueError(f"a histogram needs at least one bin; {self.bins} is not a count")
@@ -2607,7 +2641,7 @@ class HistogramLayout:
     x_axis: Axis
     y_axis: Axis
     edges: tuple[float, ...]
-    counts: tuple[int, ...]
+    counts: tuple[float, ...]
     y_ticks: tuple[tuple[float, str], ...]
     x_ticks: tuple[tuple[float, str], ...]
     y_minor: tuple[float, ...] = ()
@@ -2646,8 +2680,14 @@ def _histogram_layout(spec: ChartSpec, *, font: str, sizes: Sizes) -> HistogramL
         raise InvalidArgument("a histogram needs a list of observations")
     axes = spec.axes or _DEFAULT_AXES
     log = axes.scale == "log"
-    edges = histogram_edges(data.values, data.bins)
-    counts = histogram_counts(data.values, edges)
+    if data.counts is not None and data.edges is not None:
+        edges = list(data.edges)
+        counts = [float(count) for count in data.counts]
+    else:
+        if data.values is None:
+            raise InvalidArgument("a histogram needs values or pre-binned counts and edges")
+        edges = histogram_edges(data.values, data.bins)
+        counts = [float(count) for count in histogram_counts(data.values, edges)]
     y_axis = resolve_axis(
         [float(count) for count in counts],
         lo_pin=axes.y_min,

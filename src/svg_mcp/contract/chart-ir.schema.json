@@ -6,6 +6,65 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "chart", "x", "y", "series"],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "chart": { "properties": { "kind": { "enum": ["scatter", "line"] } }, "required": ["kind"] } },
+        "required": ["chart"]
+      },
+      "then": {
+        "properties": {
+          "series": {
+            "items": {
+              "required": ["points"],
+              "not": { "anyOf": [{ "required": ["values"] }, { "required": ["counts"] }] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "chart": { "properties": { "kind": { "const": "bar" } }, "required": ["kind"] } },
+        "required": ["chart"]
+      },
+      "then": {
+        "properties": {
+          "chart": {
+            "required": ["categories"],
+            "not": { "required": ["bin_edges"] }
+          },
+          "series": {
+            "items": {
+              "required": ["values"],
+              "not": { "anyOf": [{ "required": ["points"] }, { "required": ["counts"] }] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "chart": { "properties": { "kind": { "const": "histogram" } }, "required": ["kind"] } },
+        "required": ["chart"]
+      },
+      "then": {
+        "properties": {
+          "chart": {
+            "required": ["bin_edges"],
+            "not": { "required": ["categories"] }
+          },
+          "series": {
+            "maxItems": 1,
+            "items": {
+              "required": ["counts"],
+              "not": { "anyOf": [{ "required": ["points"] }, { "required": ["values"] }, { "required": ["errors"] }] }
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "contract": {
       "const": "chart-ir/1",
@@ -20,8 +79,8 @@
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "kind": { "enum": ["raster", "pdf", "svg"] },
         "mode": {
-          "enum": ["points", "trace"],
-          "description": "points: discrete marks were located. trace: a dense curve was traced down the image columns."
+          "enum": ["points", "trace", "bars"],
+          "description": "points: discrete marks were located. trace: a dense curve was traced down the image columns. bars: filled bars or histogram bins were located."
         },
         "width": { "type": "integer", "minimum": 1 },
         "height": { "type": "integer", "minimum": 1 },
@@ -45,8 +104,20 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["scatter", "line"],
-          "description": "scatter for discrete marks, line for a traced curve. Bar and histogram charts are not part of contract 1."
+          "enum": ["scatter", "line", "bar", "histogram"],
+          "description": "scatter for discrete marks, line for a traced curve, bar for categorical bars (chart.categories + series[].values), histogram for pre-binned bars (chart.bin_edges + series[].counts)."
+        },
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "The category labels of a bar chart (required when kind is bar)."
+        },
+        "bin_edges": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "number" },
+          "description": "Ascending bin boundaries of a histogram (required when kind is histogram); n edges make n-1 bins."
         },
         "title": { "type": "string" },
         "marker": {
@@ -114,13 +185,25 @@
     "series": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "points"],
+      "required": ["name"],
       "properties": {
         "name": { "type": "string" },
         "points": {
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/point" }
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "number" },
+          "description": "One bar value per category (bar charts)."
+        },
+        "counts": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "number", "minimum": 0 },
+          "description": "One bar height per bin (histogram charts)."
         },
         "labels": {
           "type": ["array", "null"],
