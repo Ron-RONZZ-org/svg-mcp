@@ -11,10 +11,13 @@ import contextlib
 import re
 from dataclasses import dataclass
 
+import inkex
+
 from ..model.document import GROUND_ATTR, Document
 from ..query import get_bbox
 from ..typeset import measure_text, parse_font_size
 from ..validate import validate_svg_text
+from .motion_sample import bake_tree, frame_times, sample_properties
 
 Rect = tuple[float, float, float, float]
 
@@ -143,6 +146,141 @@ def _inside_canvas(
     )
 
 
+_MOTION_TEXT_TAGS = {"text", "tspan", "textpath", "flowroot"}
+
+
+def _world_rect(element: object) -> Rect | None:
+    """A node's world-absolute box, or None.
+
+    inkex's ``bounding_box()`` already applies the element's OWN transform and returns the box
+    in the PARENT's space, so the ancestors' composed transform is what remains to apply.
+    Applying ``composed_transform()`` here would double-count the node's own transform.
+    """
+    try:
+        box = element.bounding_box()  # type: ignore[attr-defined]
+        parent = element.getparent()  # type: ignore[attr-defined]
+        ctm = parent.composed_transform() if parent is not None else inkex.Transform()
+    except Exception:
+        return None
+    corners = [
+        (box.left, box.top),
+        (box.right, box.top),
+        (box.left, box.bottom),
+        (box.right, box.bottom),
+    ]
+    points = [ctm.apply_to_point(corner) for corner in corners]
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    if not xs:
+        return None
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Finding]) -> int:
+    """Motion checks: dangling tracks, jumping loops, travelling labels, off-canvas frames.
+
+    Read from the registry, not from the stylesheet: the audit's style reader resolves inline
+    style only, and a track's binding is materialised there but its intent is in the registry.
+    """
+    tracks = list(doc.motion.tracks.values())
+    if not tracks:
+        return 0
+    if len(tracks) > 4:
+        warnings.append(
+            Finding(
+                "motion-many",
+                None,
+                f"{len(tracks)} animation tracks; 2–4 complementary ones read more clearly",
+            )
+        )
+    existing = {str(element.get_id()) for element in doc.svg.iter() if element.get_id()}
+    canvas = _viewbox(doc)
+
+    for track in tracks:
+        if track.target not in existing:
+            errors.append(
+                Finding(
+                    "motion-dangling",
+                    track.target,
+                    f"animation {track.name!r} targets {track.target!r}, which no longer exists",
+                )
+            )
+            continue
+        if not track.samplable:
+            warnings.append(
+                Finding(
+                    "motion-smil-unsampled",
+                    track.target,
+                    f"{track.name!r} morphs a path's d attribute, which no frame can show",
+                )
+            )
+        element = doc.svg.getElementById(track.target)
+        if element is None:
+            continue
+        style = _style_of(element)
+        if track.is_transform_track() and (
+            element.get("transform") is not None or style.get("transform") is not None
+        ):
+            warnings.append(
+                Finding(
+                    "motion-static-transform",
+                    track.target,
+                    f"{track.name!r} animates transform, which REPLACES the node's static "
+                    "transform during playback; fold the static offset into the keyframes",
+                )
+            )
+        tag = _local(element.tag).lower()
+        travels = any(
+            key == "transform" and "translate" in str(value)
+            for frame in track.keyframes
+            for key, value in frame.properties.items()
+        ) or (track.kind == "smil" and track.smil.get("kind") == "animateMotion")
+        if track.loops and tag in _MOTION_TEXT_TAGS and travels:
+            warnings.append(
+                Finding(
+                    "motion-text-travel",
+                    track.target,
+                    f"{track.name!r} moves text in a loop; labels should stay put while read",
+                )
+            )
+        if track.kind == "css" and track.loops and track.direction in ("normal", "reverse"):
+            first = sample_properties(track, 0.0)
+            last = sample_properties(track, 1.0)
+            if any(first.get(key) != last.get(key) for key in set(first) | set(last)):
+                warnings.append(
+                    Finding(
+                        "motion-loop-jump",
+                        track.target,
+                        f"{track.name!r} loops but its first and last keyframes differ, so the "
+                        "loop jumps; use direction='alternate' or make the ends match",
+                    )
+                )
+
+    if canvas is not None:
+        try:
+            times = frame_times(doc, 4)
+        except Exception:
+            times = []
+        for time in times:
+            root, _notes = bake_tree(doc, time)
+            for track in tracks:
+                if track.target not in existing:
+                    continue
+                element = root.getElementById(track.target)
+                if element is None or _local(element.tag).lower() in _MOTION_TEXT_TAGS:
+                    continue
+                rect = _world_rect(element)
+                if rect is not None and not _inside_canvas(rect, canvas, 0.5):
+                    warnings.append(
+                        Finding(
+                            "motion-off-canvas",
+                            track.target,
+                            f"{track.name!r} leaves the canvas at t={time:.2f}s",
+                        )
+                    )
+    return len(tracks)
+
+
 def audit_document(
     doc: Document,
     *,
@@ -234,6 +372,8 @@ def audit_document(
                         )
                     )
 
+    animation_count = _motion_findings(doc, errors, warnings)
+
     for i, (a_id, a_rect) in enumerate(text_rects):
         for b_id, b_rect in text_rects[i + 1 :]:
             if _overlap(a_rect, b_rect):
@@ -261,6 +401,7 @@ def audit_document(
         "metrics": {
             "text_runs": text_runs,
             "shapes": len(shape_rects),
+            "animations": animation_count,
             "canvas": {"width": canvas[2], "height": canvas[3]} if canvas else None,
         },
     }

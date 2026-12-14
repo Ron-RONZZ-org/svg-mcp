@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable, Sequence
+
 import inkex
 from inkex import BaseElement
 
 from ..model.document import Document
-from ..model.errors import InvalidArgument
+from ..model.errors import InvalidArgument, MotionError
 from ..model.handles import NodeRef
 from .construct import Style, _place_and_style
 from .geometry import _demote_parametric, _merge_style_and_transform
@@ -279,3 +282,288 @@ def path_bbox(doc: Document, target: str) -> dict[str, float] | None:
         "width": float(box.width),
         "height": float(box.height),
     }
+
+
+# ---------------------------------------------------------------------------
+# Path length (draw-on animations)
+# ---------------------------------------------------------------------------
+
+#: 8-point Gauss–Legendre nodes and weights on [-1, 1]; the length integral of a cubic or
+#: quadratic Bezier is smooth, so quadrature is exact to ~1e-8 where chord flattening is not.
+_GL_NODES = (
+    -0.9602898564975363,
+    -0.7966664774136267,
+    -0.5255324099163290,
+    -0.1834346424956498,
+    0.1834346424956498,
+    0.5255324099163290,
+    0.7966664774136267,
+    0.9602898564975363,
+)
+_GL_WEIGHTS = (
+    0.1012285362903763,
+    0.2223810344533745,
+    0.3137066458778873,
+    0.3626837833783620,
+    0.3626837833783620,
+    0.3137066458778873,
+    0.2223810344533745,
+    0.1012285362903763,
+)
+
+Point = tuple[float, float]
+
+
+def _dist(a: Point, b: Point) -> float:
+    return math.dist(a, b)
+
+
+def _quadrature(speed: Callable[[float], float]) -> float:
+    """Integrate ``speed`` over t in [0, 1] with 8-point Gauss–Legendre quadrature."""
+    return 0.5 * sum(
+        weight * speed(0.5 * (node + 1.0))
+        for node, weight in zip(_GL_NODES, _GL_WEIGHTS, strict=True)
+    )
+
+
+def _cubic_length(p0: Point, p1: Point, p2: Point, p3: Point) -> float:
+    def speed(t: float) -> float:
+        u = 1.0 - t
+        dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0])
+        dy = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1])
+        return math.hypot(dx, dy)
+
+    return _quadrature(speed)
+
+
+def _quad_length(p0: Point, p1: Point, p2: Point) -> float:
+    def speed(t: float) -> float:
+        u = 1.0 - t
+        dx = 2 * u * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0])
+        dy = 2 * u * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1])
+        return math.hypot(dx, dy)
+
+    return _quadrature(speed)
+
+
+def _point(args: Sequence[float], index: int = 0) -> Point:
+    return (float(args[index]), float(args[index + 1]))
+
+
+def path_length(element: BaseElement) -> float:
+    """The arc length of a ``<path>`` element's geometry, in user units.
+
+    Used by a draw-on animation (``dash="auto"``): the emitted ``stroke-dasharray`` is this
+    length, so a stroke appears to draw itself. Curves are integrated rather than chorded —
+    chord flattening always under-estimates, and an under-estimate leaves the tip unpainted.
+
+    Args:
+        element: the target node; it must be a ``<path>`` (a draw-on is a stroked outline).
+
+    Raises:
+        MotionError: the target is not a path, or its ``d`` cannot be parsed.
+    """
+    tag = str(getattr(element, "TAG", "")).rsplit("}", 1)[-1].lower()
+    if tag != "path":
+        raise MotionError(
+            f"dash='auto' needs a <path> target, got <{tag}>; animate a path, or pass an "
+            "explicit dash length"
+        )
+    try:
+        path = inkex.Path(str(element.get("d") or "")).to_absolute()
+    except Exception as exc:  # inkex raises a variety of parser errors
+        raise MotionError(f"cannot read the path's geometry for dash='auto': {exc}") from exc
+
+    total = 0.0
+    current: Point = (0.0, 0.0)
+    start: Point = (0.0, 0.0)
+    # Control point of the previous curve, for the S/T shorthands.
+    last_cubic_control: Point | None = None
+    last_quad_control: Point | None = None
+
+    for segment in path:
+        letter = segment.letter
+        args = segment.args
+        if letter == "M":
+            current = _point(args)
+            start = current
+        elif letter == "L":
+            target = _point(args)
+            total += _dist(current, target)
+            current = target
+        elif letter == "H":
+            target = (float(args[0]), current[1])
+            total += _dist(current, target)
+            current = target
+        elif letter == "V":
+            target = (current[0], float(args[0]))
+            total += _dist(current, target)
+            current = target
+        elif letter == "C":
+            c1, c2, end = _point(args), _point(args, 2), _point(args, 4)
+            total += _cubic_length(current, c1, c2, end)
+            last_cubic_control, last_quad_control = c2, None
+            current = end
+        elif letter == "S":
+            c1 = (
+                (2 * current[0] - last_cubic_control[0], 2 * current[1] - last_cubic_control[1])
+                if last_cubic_control is not None
+                else current
+            )
+            c2, end = _point(args), _point(args, 2)
+            total += _cubic_length(current, c1, c2, end)
+            last_cubic_control, last_quad_control = c2, None
+            current = end
+        elif letter == "Q":
+            c1, end = _point(args), _point(args, 2)
+            total += _quad_length(current, c1, end)
+            last_quad_control, last_cubic_control = c1, None
+            current = end
+        elif letter == "T":
+            c1 = (
+                (2 * current[0] - last_quad_control[0], 2 * current[1] - last_quad_control[1])
+                if last_quad_control is not None
+                else current
+            )
+            end = _point(args)
+            total += _quad_length(current, c1, end)
+            last_quad_control, last_cubic_control = c1, None
+            current = end
+        elif letter == "A":
+            # inkex spells a point as a complex number for the arc→curve conversion.
+            curves = segment.to_curves(complex(current[0], current[1]))
+            point = current
+            for curve in curves:
+                c1, c2, end = _point(curve.args), _point(curve.args, 2), _point(curve.args, 4)
+                total += _cubic_length(point, c1, c2, end)
+                last_cubic_control, last_quad_control = c2, None
+                point = end
+            current = point
+        elif letter == "Z":
+            total += _dist(current, start)
+            current = start
+        else:  # pragma: no cover - every absolute command is handled above
+            raise MotionError(f"cannot measure the path: unsupported command {letter!r}")
+    return total
+
+
+def _flatten(path: inkex.Path, steps: int = 24) -> list[Point]:
+    """Sample a path into a polyline (used for animateMotion, not for length)."""
+    points: list[Point] = []
+    current: Point = (0.0, 0.0)
+    start: Point = (0.0, 0.0)
+    last_cubic: Point | None = None
+    last_quad: Point | None = None
+
+    def sample_cubic(p0: Point, p1: Point, p2: Point, p3: Point) -> None:
+        for index in range(1, steps + 1):
+            t = index / steps
+            u = 1.0 - t
+            points.append(
+                (
+                    u**3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t**3 * p3[0],
+                    u**3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t**3 * p3[1],
+                )
+            )
+
+    def sample_quad(p0: Point, p1: Point, p2: Point) -> None:
+        for index in range(1, steps + 1):
+            t = index / steps
+            u = 1.0 - t
+            points.append(
+                (
+                    u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+                    u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1],
+                )
+            )
+
+    for segment in path:
+        letter = segment.letter
+        args = segment.args
+        if letter == "M":
+            current = _point(args)
+            start = current
+            points.append(current)
+        elif letter == "L":
+            current = _point(args)
+            points.append(current)
+        elif letter == "H":
+            current = (float(args[0]), current[1])
+            points.append(current)
+        elif letter == "V":
+            current = (current[0], float(args[0]))
+            points.append(current)
+        elif letter == "C":
+            p1, p2, end = _point(args), _point(args, 2), _point(args, 4)
+            sample_cubic(current, p1, p2, end)
+            last_cubic, last_quad, current = p2, None, end
+        elif letter == "S":
+            p1 = (
+                (2 * current[0] - last_cubic[0], 2 * current[1] - last_cubic[1])
+                if last_cubic is not None
+                else current
+            )
+            p2, end = _point(args), _point(args, 2)
+            sample_cubic(current, p1, p2, end)
+            last_cubic, last_quad, current = p2, None, end
+        elif letter == "Q":
+            p1, end = _point(args), _point(args, 2)
+            sample_quad(current, p1, end)
+            last_quad, last_cubic, current = p1, None, end
+        elif letter == "T":
+            p1 = (
+                (2 * current[0] - last_quad[0], 2 * current[1] - last_quad[1])
+                if last_quad is not None
+                else current
+            )
+            end = _point(args)
+            sample_quad(current, p1, end)
+            last_quad, last_cubic, current = p1, None, end
+        elif letter == "A":
+            point = current
+            for curve in segment.to_curves(complex(current[0], current[1])):
+                p1, p2, end = _point(curve.args), _point(curve.args, 2), _point(curve.args, 4)
+                sample_cubic(point, p1, p2, end)
+                last_cubic, last_quad, point = p2, None, end
+            current = point
+        elif letter == "Z":
+            current = start
+            points.append(current)
+    return points
+
+
+def path_point(d: str, fraction: float) -> tuple[float, float, float]:
+    """The point (and tangent angle in degrees) a fraction of the way along a path.
+
+    Args:
+        d: path data (already in user units).
+        fraction: 0..1 of the path's arc length.
+
+    Returns:
+        ``(x, y, angle)`` with ``angle`` in degrees, counter-clockwise from +x.
+    """
+    try:
+        path = inkex.Path(d).to_absolute()
+    except Exception as exc:
+        raise MotionError(f"cannot read a motion path: {exc}") from exc
+    points = _flatten(path)
+    if len(points) < 2:
+        origin = points[0] if points else (0.0, 0.0)
+        return (origin[0], origin[1], 0.0)
+
+    cumulative = [0.0]
+    for first, second in zip(points, points[1:], strict=False):
+        cumulative.append(cumulative[-1] + _dist(first, second))
+    total = cumulative[-1]
+    if total <= 0:
+        return (points[0][0], points[0][1], 0.0)
+    target = max(0.0, min(1.0, fraction)) * total
+
+    index = 0
+    while index < len(cumulative) - 2 and cumulative[index + 1] < target:
+        index += 1
+    span = cumulative[index + 1] - cumulative[index]
+    local = 0.0 if span <= 0 else (target - cumulative[index]) / span
+    (x0, y0), (x1, y1) = points[index], points[index + 1]
+    angle = math.degrees(math.atan2(y1 - y0, x1 - x0))
+    return (x0 + (x1 - x0) * local, y0 + (y1 - y0) * local, angle)

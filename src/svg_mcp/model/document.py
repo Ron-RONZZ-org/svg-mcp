@@ -15,7 +15,8 @@ from pathlib import Path
 import inkex
 from inkex import BaseElement, SvgDocumentElement
 
-from .errors import AmbiguousReference, NodeNotFound
+from .errors import AmbiguousReference, MotionError, NodeNotFound
+from .motion import MotionRegistry
 
 #: The theme-residency stamp written on the root at serialize time (see `Document.to_svg`):
 #: a JSON list of {name, variant, routes} so an export/import round-trip can re-materialize
@@ -94,6 +95,11 @@ class Document:
         # friendly-name -> set of node ids, built lazily from the tree then kept current by the
         # naming ops, so a duplicate-name check is an O(1) dict hit instead of a full-tree scan.
         self._names: dict[str, set[str]] | None = None
+        # Animation tracks. The registry is the single source of truth: the @keyframes block,
+        # the inline binding, the SMIL children and the frame sampler all derive from it (see
+        # model/motion.py). It is materialised on every to_svg(), so restyling cannot strand a
+        # track and preview == export.
+        self.motion = MotionRegistry()
 
     def _name_index(self) -> dict[str, set[str]]:
         if self._names is None:
@@ -158,6 +164,25 @@ class Document:
         sheet.set_id(self._STYLESHEET_ID)
         return sheet
 
+    def sync_stylesheet(self) -> None:
+        """Rewrite the single ``<style>`` sheet from the live registries, in precedence order.
+
+        Imported CSS first (whatever the document already carried that no registry speaks for),
+        then the theme blocks in the order they were applied, then named styles, then motion.
+        Motion's ``@keyframes`` are last because they are not parsed by the theme pipeline at
+        all (``theme/css.py`` rejects at-rules) and must never be namespaced or rewritten.
+        """
+        blocks = [self.imported_css] if self.imported_css else []
+        blocks.extend(css for css in self.theme_css.values() if css)
+        blocks.extend(
+            "." + name + " { " + "; ".join(f"{k}:{v}" for k, v in props.items()) + " }"
+            for name, props in self.styles.items()
+        )
+        motion = self.motion.css()
+        if motion:
+            blocks.append(motion)
+        self.stylesheet().set_text("\n".join(blocks))
+
     @classmethod
     def create(cls, width: float, height: float, viewbox: str | None = None) -> Document:
         """Create a blank document of the given size (user units)."""
@@ -173,6 +198,13 @@ class Document:
         existing = document.svg.getElementById(cls._STYLESHEET_ID)
         if existing is not None:
             document.imported_css = str(existing.text or "").strip()
+        from .motion import restore as _restore_motion
+
+        try:
+            _restore_motion(document)
+        except MotionError as exc:
+            document.import_notes.append(f"motion: {exc}")
+            document.motion = MotionRegistry()
         return document
 
     def viewbox(self) -> tuple[float, float, float, float] | None:
@@ -367,6 +399,10 @@ class Document:
         time) because residency can change after load — unload → export must not resurrect a
         theme on import.
         """
+        from .motion import materialize as _materialize_motion
+
+        _materialize_motion(self)
+
         stamp = [
             {
                 "name": name,

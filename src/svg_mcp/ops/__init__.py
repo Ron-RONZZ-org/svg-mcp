@@ -132,6 +132,14 @@ from .modify import (
     translate_node,
     ungroup,
 )
+from .motion import (
+    add_animation,
+    add_smil_animation,
+    delete_animation,
+    list_animations,
+    summarise,
+)
+from .motion_sample import bake, frame_times, timeline
 from .pages import add_guide, add_page, list_guides, list_pages
 from .paths import (
     add_arc,
@@ -211,6 +219,15 @@ from .themes import (
 )
 
 __all__ = [
+    # motion
+    "add_animation",
+    "add_smil_animation",
+    "bake",
+    "delete_animation",
+    "frame_times",
+    "list_animations",
+    "summarise",
+    "timeline",
     # construct
     "add_rect",
     "add_circle",

@@ -74,6 +74,13 @@ from .ops.audit import audit_document as _audit_document
 from .ops.background import set_background as _set_background
 from .ops.labels import add_labels as _add_labels
 from .ops.math import add_math as _add_math
+from .ops.motion import add_animation as _add_animation
+from .ops.motion import add_smil_animation as _add_smil_animation
+from .ops.motion import delete_animation as _delete_animation
+from .ops.motion import list_animations as _list_animations
+from .ops.motion import summarise as _summarise_motion
+from .ops.motion_sample import bake as _bake_motion
+from .ops.motion_sample import frame_times as _frame_times
 from .ops.resources import FilterInfo as _FilterInfo
 from .ops.resources import FxParams as _FxParams
 from .ops.solids import add_box3d as _add_box3d
@@ -110,10 +117,12 @@ from .render import (
     rsvg_available,
     write_render_file,
 )
-from .render.base import RenderRequest
+from .render.base import RenderRequest, RenderResult
 from .render.feedback import MCPImage
+from .render.filmstrip import compose_frames as _compose_frames
 from .schemas import FilterPrimitive, GradientStop, ShapeStyle
 from .schemas.labels import LabelSpec as _LabelSpec
+from .schemas.motion import KeyframeSpec
 from .serialize import export_svg as _export_svg
 from .session import DocumentStore
 from .typeset import is_bold as _is_bold
@@ -6577,6 +6586,7 @@ def render_document(
     background: str | None = None,
     backend: str | None = None,
     path: str | None = None,
+    at: float | None = None,
 ) -> list[str | MCPImage]:
     """Render a document to a raster image so you can SEE the current result and iterate.
 
@@ -6590,22 +6600,270 @@ def render_document(
             way to keep a render the harness cannot pass through. The returned summary carries
             the absolute path. Relative paths resolve against THIS SERVER's working directory —
             pass an absolute path.
+        at: Render the document at this time (seconds) into its animation instead of its base
+            state. resvg runs no CSS animations or SMIL, so this bakes the tracks at `at` first;
+            for judging motion across time use `render_filmstrip`.
 
     Returns:
         A short text summary (with the file path when `path` was given) plus the rendered PNG
         image (base64) shown inline.
     """
-    svg = _export_svg(_doc(document_id))
+    doc = _doc(document_id)
+    notes: list[str] = []
+    if at is None:
+        svg = _export_svg(doc)
+    else:
+        svg, notes = _bake_motion(doc, at)
     renderer = get_renderer(backend)
     result = renderer.render(RenderRequest(svg=svg, scale=scale, background=background))
     feedback = build_feedback(result)
     summary = feedback.summary
+    if at is not None:
+        summary = f"{summary} (baked at t={at:g}s)"
+    if notes:
+        summary = f"{summary}; " + "; ".join(notes)
     if path is not None:
         target = write_render_file(
             _fs.resolve_write(path, tuple(_get_settings().write_dirs)), result.png
         )
         summary = f"{summary}; written to {target}"
     return [summary, feedback.image]
+
+
+@tool
+@emits_change
+def add_animation(
+    *,
+    document_id: str,
+    targets: str | list[str],
+    duration: str | float,
+    keyframes: list[KeyframeSpec] | None = None,
+    easing: str = "ease",
+    delay: float = 0.0,
+    iterations: int | Literal["infinite"] = 1,
+    direction: Literal["normal", "reverse", "alternate", "alternate-reverse"] = "normal",
+    fill: Literal["none", "forwards", "backwards", "both"] = "none",
+    transform_origin: Literal["center"] | list[float] | None = "center",
+    stagger: float = 0.0,
+    name: str | None = None,
+    dash: Literal["auto"] | float | None = None,
+) -> list[dict[str, Any]]:
+    """Animate one or more nodes with a CSS ``@keyframes`` track (no JavaScript).
+
+    One track is created per target; re-using a name replaces that track, so iterating never
+    accumulates dead animations. The binding is materialised into the target's inline style and
+    the ``@keyframes`` into the document stylesheet, so `render_document` shows the result.
+
+    Args:
+        targets: One node handle, or a list (id, name, or `path:`). A group animates as a whole.
+        duration: Seconds (`1.5`) or a CSS duration (`'1.5s'`, `'500ms'`).
+        keyframes: At least two stops, each `{offset, properties}`. Omit only for `dash='auto'`.
+        easing: A CSS timing function (`ease`, `ease-out`, `linear`, `cubic-bezier(...)`,
+            `steps(n)`); it applies per keyframe segment.
+        delay: Seconds before the animation starts (negative starts part-way in).
+        iterations: Repeat count, or `'infinite'`.
+        direction: `'alternate'` ping-pongs (the right choice for a seamless loop).
+        fill: Whether the first/last keyframe holds before/after (`'both'` for build-ups).
+        transform_origin: `'center'` (the subject's bounding-box centre), `[x, y]`, or null for
+            the coordinate origin. Use it for rotate/scale; translate is origin-independent.
+        stagger: Seconds added between targets (a build-up in one call).
+        name: Base name; defaults to the target's name. A multi-target call suffixes -1, -2, …
+        dash: `'auto'` turns the track into a draw-on for a `<path>` target: the stroke length
+            is measured at emission (and re-measured whenever the path changes), so the stroke
+            draws itself from start to end. A number pins that length instead.
+
+    Returns:
+        One summary per track: `{name, target, target_name, kind, duration, delay, iterations,
+        direction, fill, samplable, keyframes, dash}`.
+    """
+    doc = _doc(document_id)
+    created = _add_animation(
+        doc,
+        targets=targets,
+        keyframes=[frame.model_dump() for frame in keyframes] if keyframes else None,
+        duration=duration,
+        easing=easing,
+        delay=delay,
+        iterations=iterations,
+        direction=direction,
+        fill=fill,
+        transform_origin=transform_origin,
+        stagger=stagger,
+        name=name,
+        dash=dash,
+    )
+    return [_summarise_motion(track, doc) for track in created]
+
+
+@tool
+@emits_change
+def add_smil_animation(
+    *,
+    document_id: str,
+    target: str,
+    kind: Literal["animate", "animateTransform", "animateMotion"],
+    attribute_name: str | None = None,
+    type: str | None = None,
+    from_value: str | None = None,
+    to_value: str | None = None,
+    values: str | None = None,
+    key_times: str | None = None,
+    key_points: str | None = None,
+    dur: str | float | None = None,
+    repeat_count: int | Literal["indefinite"] | None = None,
+    begin: str | float | None = None,
+    calc_mode: Literal["linear", "paced", "discrete", "spline"] | None = None,
+    additive: Literal["replace", "sum"] | None = None,
+    accumulate: Literal["none", "sum"] | None = None,
+    fill_mode: Literal["remove", "freeze"] | None = None,
+    path: str | None = None,
+    rotate: str | None = None,
+    transform_origin: Literal["center"] | list[float] | None = "center",
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Add a SMIL animation — for the motion CSS cannot express.
+
+    Use it for `animateMotion` (an element travelling along a path), `animateTransform`
+    (`translate`/`scale`/`rotate`), and `<animate>` on a presentation attribute. A path morph
+    (`<animate attributeName="d">`) is accepted but cannot be sampled into a filmstrip frame.
+
+    Args:
+        kind: `'animate'`, `'animateTransform'`, or `'animateMotion'`.
+        attribute_name: The SVG attribute `'animate'` animates (e.g. `opacity`, `r`, `cx`).
+        type: For `'animateTransform'`: `'translate'`, `'scale'`, or `'rotate'`.
+        from_value / to_value / values: The interpolation stops (`values` is `;`-separated and
+            wins over from/to).
+        path: The motion path for `'animateMotion'` (path data).
+        rotate: `'auto'` rotates the element to the path tangent as it moves.
+        dur / repeat_count / begin / fill_mode / calc_mode: SMIL timing; a numeric or
+            `'1s'`-style duration is required, `repeat_count='indefinite'` loops, and
+            `fill_mode='freeze'` holds the last state.
+        transform_origin: As in `add_animation`, for `animateTransform` rotate/scale.
+
+    Returns:
+        The track summary (see `add_animation`), including `samplable`.
+    """
+    doc = _doc(document_id)
+    track = _add_smil_animation(
+        doc,
+        target=target,
+        kind=kind,
+        attribute_name=attribute_name,
+        type=type,
+        from_value=from_value,
+        to_value=to_value,
+        values=values,
+        key_times=key_times,
+        key_points=key_points,
+        dur=dur,
+        repeat_count=repeat_count,
+        begin=begin,
+        calc_mode=calc_mode,
+        additive=additive,
+        accumulate=accumulate,
+        fill_mode=fill_mode,
+        path=path,
+        rotate=rotate,
+        transform_origin=transform_origin,
+        name=name,
+    )
+    return _summarise_motion(track, doc)
+
+
+@tool
+def list_animations(
+    *, document_id: str, target: str | None = None
+) -> dict[str, Any]:
+    """List the document's animation tracks, their timeline, and whether frames can show them.
+
+    Args:
+        target: Limit the list to one node's tracks (id, name, or `path:`).
+
+    Returns:
+        `{animations: [...], timeline: seconds, all_infinite: bool}`. Each entry carries
+        `samplable: false` when a filmstrip frame cannot show that track (a `d` morph).
+    """
+    return _list_animations(_doc(document_id), target=target)
+
+
+@tool
+@emits_change
+def delete_animation(*, document_id: str, name: str) -> dict[str, str]:
+    """Delete one animation track by name; its CSS, binding and SMIL elements are removed."""
+    doc = _doc(document_id)
+    _delete_animation(doc, name)
+    return {"deleted": name}
+
+
+def _filmstrip_summary(times: list[float], notes: list[str]) -> str:
+    summary = (
+        f"Filmstrip: {len(times)} frames across {times[-1]:.2f}s "
+        f"(t = {', '.join(f'{t:.2f}' for t in times)}s)"
+    )
+    if notes:
+        summary = f"{summary}; " + "; ".join(notes)
+    return summary
+
+
+def _filmstrip_png(
+    doc: Document, *, frames: int, width: int | None, backend: str | None
+) -> tuple[bytes, int, int, list[float], list[str]]:
+    times = _frame_times(doc, frames)
+    renderer = get_renderer(backend)
+    pngs: list[bytes] = []
+    notes: list[str] = []
+    for time in times:
+        svg, frame_notes = _bake_motion(doc, time)
+        notes.extend(note for note in frame_notes if note not in notes)
+        pngs.append(renderer.render(RenderRequest(svg=svg, width=width)).png)
+    png, strip_width, strip_height = _compose_frames(
+        pngs, [f"t={time:.2f}s" for time in times]
+    )
+    return png, strip_width, strip_height, times, notes
+
+
+@tool
+def render_filmstrip(
+    *,
+    document_id: str,
+    frames: int = 6,
+    width: int | None = None,
+    backend: str | None = None,
+    path: str | None = None,
+) -> list[str | MCPImage]:
+    """Render N frozen frames of the animation side by side, so you can SEE the motion.
+
+    resvg paints only the base state, so each frame is baked from the tracks at its own time
+    and rendered with the usual backend. Look at the strip, fix the motion, render again — a
+    single `render_document` proves nothing about movement.
+
+    Args:
+        frames: 2–10 samples across the timeline (6 is a good default).
+        width: Frame width in pixels; omit for the document's natural size.
+        backend: Render backend name; omit for the default (resvg).
+        path: Also write the strip PNG to this file (same rules as `render_document`).
+
+    Returns:
+        A text summary (timeline, sample times, frame notes) plus the strip image.
+    """
+    doc = _doc(document_id)
+    png, strip_width, strip_height, times, notes = _filmstrip_png(
+        doc, frames=frames, width=width, backend=backend
+    )
+    summary = _filmstrip_summary(times, notes)
+    if path is not None:
+        target = write_render_file(
+            _fs.resolve_write(path, tuple(_get_settings().write_dirs)), png
+        )
+        summary = f"{summary}; written to {target}"
+    result = RenderResult(
+        png=png,
+        width=strip_width,
+        height=strip_height,
+        backend="pillow",
+        duration_ms=0.0,
+    )
+    return [summary, build_feedback(result).image]
 
 
 @profile_tool  # touches no session state: no session_id
