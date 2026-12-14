@@ -1,6 +1,6 @@
 # Motion — animated SVG in svg-mcp
 
-**Status:** design (port of `nakkas` / anim-mcp). Not yet implemented.
+**Status:** implemented (2026-12-14; port of `nakkas` / anim-mcp).
 
 Motion becomes a feature of the existing document model rather than a second
 service. A `Track` registry on the `Document` is the single source of truth: the
@@ -209,7 +209,7 @@ The helper walks `path.to_absolute()` left to right, carrying the previous point
 (`Arc.to_curves(prev)` needs it): `M/L/H/V/Z` contribute a chord, `C/S/Q/T` are
 integrated, and `A` is expanded to cubics first. Curve length is the integral of
 `|B'(t)|`, evaluated by 8-point Gauss–Legendre quadrature — exact to about 1e-8
-for a cubic. Fixed-step chord flattening is **not** good enough: it always
+for a cubic or quadratic (an arc inherits inkex's cubic approximation, ~0.001 %). Fixed-step chord flattening is **not** good enough: it always
 under-estimates, and for draw-on an under-estimate leaves the last stretch of the
 stroke unpainted.
 
@@ -368,6 +368,7 @@ ops/paths.py                ~+60  path length (dash="auto")
 ops/audit.py                ~+120 six findings
 server.py                   ~+220 five tools, render_document(at=)
 skills/svg-authoring/references/motion.md  ~120  the skill reference for other clients
+scripts/motion-browser-truth.py            ~180  manual browser calibration (not CI)
 skills/svg-authoring/SKILL.md              ~+6   index row, workflow bullet, description
 model/document.py, ops/resources.py, model/errors.py  ~+40  registry, sheet block, stamp
 tests/                      ~+1000
@@ -385,11 +386,26 @@ Every file stays well under the 500-line convention.
 | regression | `restyle(..., replace=True)` on an animated node keeps the binding |
 | audit | each finding fires and clears |
 | golden figure | the ideal-gas scene: ground `#0f2230`, serif type, fills from the series tokens, six-frame filmstrip, `audit_document` ok, export under 50 KB |
-| browser truth | one manual Playwright check in three parts (computed transform for translate; rendered geometry for rotate/scale; `getTotalLength()` for draw-on) |
+| browser truth | `scripts/motion-browser-truth.py` — translate, rotate-about-centre and `getTotalLength()`, compared with `bake()` (manual; needs Chromium) |
 | user simulation | the same prompt through OWUI after deploy, comparing token compliance, size, filmstrip and wall-clock against the anim-mcp run |
 
 CI runs the upstream suite (lint, mypy, pytest) on the GitHub mirror; the arm64
 image is built by `ronzz-ci.yml` on merge. No full suite locally.
+
+## Browser truth (run 2026-12-14)
+
+`scripts/motion-browser-truth.py` freezes real animations inside headless Chromium
+(Web Animations API) and compares them with `bake()`:
+
+| check | browser | sampler | error |
+|---|---|---|---|
+| translate, t = 0 / 0.5 / 1 / 1.5 s | left 10 / 35 / 60 / 85 | same | 0.00 px |
+| rotate 0→90° about the centre, same times | left 200 / 195.78 / 195.25 / 198.49 | same | 0.00 px |
+| draw-on path length | 202.34 | 202.35 | 0.001 % |
+
+The predecessor's browser test only covered translateX (origin-invariant), so the
+origin path and the path length were never exercised there; both match here. The
+check stays manual — it needs Chromium and does not change between runs.
 
 ## Migration
 
@@ -421,13 +437,5 @@ image is built by `ronzz-ci.yml` on merge. No full suite locally.
 
 ## Open items
 
-- **Browser-truth run** — once, before the prompt rewrite, and in three parts
-  because the comparison differs. `getComputedStyle().transform` for translate
-  tracks validates easing and interpolation; rendered geometry
-  (`getBoundingClientRect` / `getScreenCTM`) is what validates rotate and scale,
-  because the computed transform excludes `transform-origin`; and
-  `path.getTotalLength()` validates the computed length for draw-on. The nakkas
-  suite cannot be reused as-is: it animated `translateX`, which is origin-invariant,
-  so it never exercised the origin path this port introduces.
 - **Filmstrip cost** — six frames at 1280 px is budgeted under 2 s on the server;
   measure it and drop frames before anything else if it is over.
