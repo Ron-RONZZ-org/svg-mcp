@@ -11,5 +11,6 @@ and **svg-mcp** (`add_chart_from_ir`, consumer).
 - **Drift alarm:** `tests/test_chart_ir_pin.py` validates the pinned example and renders it.
   A producer field the consumer does not know fails that test, not a chat.
 
-The contract is deliberately render-intent first: the producer decides `chart.kind`, the
-marker, the scale and the tick list; the consumer never infers them from the data.
+The contract is deliberately render-intent first: the producer decides `chart.kind`
+(`scatter`/`line`, `bar`, `histogram`), the marker, the scale and the tick list; the consumer
+never infers them from the data.
