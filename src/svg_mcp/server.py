@@ -3227,6 +3227,7 @@ def add_image(
     data_base64: str | None = None,
     path: str | None = None,
     mime: str | None = None,
+    max_px: int | None = None,
     preserve_aspect_ratio: str | None = None,
     parent: str | None = None,
     name: str | None = None,
@@ -3246,6 +3247,12 @@ def add_image(
         data_base64: Base64-encoded image bytes to embed as a data URI (set mime too).
         path: Local file path to read and embed as a base64 data URI (mime is sniffed).
         mime: MIME type (e.g. "image/png"); used with data_base64, optional with path.
+        max_px: Downscale the embedded pixels so the longest side is at most this many
+            pixels (Lanczos; JPEG/WebP keep their format, the rest becomes PNG). The x/y/
+            width/height placement is unchanged. An embedded raster is base64 (~33 % more
+            bytes than the file), and the wiki only renders an SVG natively below 2 MiB —
+            pass max_px (e.g. 1024 for a full figure, 480 for a thumbnail-sized inset) so
+            the figure stays under that ceiling.
         preserve_aspect_ratio: SVG preserveAspectRatio value (e.g. "xMidYMid meet").
         parent: Group/layer id (or name); omit for the document root.
         name: Friendly label.
@@ -3272,6 +3279,7 @@ def add_image(
         data_base64=data_base64,
         path=path,
         mime=mime,
+        max_px=max_px,
         preserve_aspect_ratio=preserve_aspect_ratio,
         parent=parent,
         name=name,

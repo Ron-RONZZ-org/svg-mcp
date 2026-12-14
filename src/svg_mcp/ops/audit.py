@@ -281,6 +281,11 @@ def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Findin
     return len(tracks)
 
 
+#: Above this the wiki rasterises an SVG instead of serving it to the browser
+#: ($wgSVGNativeRenderingSizeLimit is raised to 2 MiB for the animated SVGs).
+_NATIVE_RENDER_LIMIT = 2 * 1024 * 1024
+
+
 def audit_document(
     doc: Document,
     *,
@@ -390,9 +395,21 @@ def audit_document(
                 )
 
     if mediawiki:
-        for issue in validate_svg_text(doc.to_svg()):
+        serialized = doc.to_svg()
+        for issue in validate_svg_text(serialized):
             target = errors if issue.severity == "error" else warnings
             target.append(Finding(issue.code, None, issue.message))
+        size = len(serialized.encode("utf-8"))
+        if size > _NATIVE_RENDER_LIMIT:
+            warnings.append(
+                Finding(
+                    "document-too-large",
+                    None,
+                    f"the SVG is {size} bytes, over the {_NATIVE_RENDER_LIMIT}-byte wiki "
+                    "native-render limit; the server will rasterise it (motion and text "
+                    "selection are lost). Downscale an embedded image with add_image(max_px=…).",
+                )
+            )
 
     return {
         "ok": not errors,

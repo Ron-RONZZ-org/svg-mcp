@@ -1428,6 +1428,46 @@ def add_text_on_path(
     return ref
 
 
+def _downscale_raster(raw: bytes, mime: str, max_px: int) -> tuple[bytes, str]:
+    """Shrink a raster so its longest side is at most ``max_px``; return ``(bytes, mime)``.
+
+    The embedded form of an image is a base64 data URI, so every pixel of the source costs
+    bytes in the exported SVG. An image already within ``max_px`` is returned untouched (no
+    re-encode, no quality loss); a larger one is thumbnailed with Lanczos and re-encoded in
+    its own format (JPEG stays JPEG, WebP stays WebP, everything else becomes PNG).
+    """
+    from io import BytesIO
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(raw)) as source:
+            if max(source.size) <= max_px:
+                return raw, mime
+            source_format = (source.format or "").upper()
+            if source_format == "JPEG":
+                scaled = source.convert("RGB")
+            elif source.mode not in ("RGB", "RGBA", "L"):
+                scaled = source.convert("RGBA")
+            else:
+                scaled = source.copy()
+        scaled.thumbnail((max_px, max_px), Image.Resampling.LANCZOS)
+        out = BytesIO()
+        if source_format == "JPEG":
+            scaled.save(out, format="JPEG", quality=85, optimize=True)
+            return out.getvalue(), "image/jpeg"
+        if source_format == "WEBP":
+            scaled.save(out, format="WEBP", quality=85)
+            return out.getvalue(), "image/webp"
+        scaled.save(out, format="PNG", optimize=True)
+        return out.getvalue(), "image/png"
+    except (UnidentifiedImageError, OSError) as exc:
+        raise InvalidArgument(
+            f"add_image(max_px=…) cannot decode the {mime} bytes: {exc}. "
+            "Fetch a PNG or JPEG rendition instead of embedding the source."
+        ) from exc
+
+
 def add_image(
     doc: Document,
     *,
@@ -1439,6 +1479,7 @@ def add_image(
     data_base64: str | None = None,
     path: str | None = None,
     mime: str | None = None,
+    max_px: int | None = None,
     preserve_aspect_ratio: str | None = None,
     parent: str | None = None,
     name: str | None = None,
@@ -1448,20 +1489,38 @@ def add_image(
     themed: bool = True,
 ) -> NodeRef:
     """Add a raster ``<image>``. Provide exactly one source: an external ``href``, a
-    ``data_base64`` string, or a local ``path`` (read and embedded as a base64 data URI)."""
+    ``data_base64`` string, or a local ``path`` (read and embedded as a base64 data URI).
+
+    ``max_px`` caps the longest side of an embedded raster (``path`` or ``data_base64``):
+    a larger image is downscaled before it is encoded, so the exported SVG stays small
+    enough for the wiki to render natively. The ``x``/``y``/``width``/``height`` placement
+    is untouched — only the embedded pixels shrink.
+    """
     element = inkex.Image()
     for key, value in (("x", x), ("y", y), ("width", width), ("height", height)):
         element.set(key, value)
     if preserve_aspect_ratio is not None:
         element.set("preserveAspectRatio", preserve_aspect_ratio)
 
+    if max_px is not None and max_px <= 0:
+        raise InvalidArgument("max_px must be a positive pixel count")
+
+    raw: bytes | None = None
+    resolved_mime = mime or "image/png"
     if path is not None:
         raw = Path(path).read_bytes()
         resolved_mime = mime or mimetypes.guess_type(path)[0] or "image/png"
+    elif data_base64 is not None:
+        raw = base64.b64decode(data_base64)
+        resolved_mime = mime or "image/png"
+
+    if raw is not None:
+        if max_px is not None:
+            raw, resolved_mime = _downscale_raster(raw, resolved_mime, max_px)
         encoded = base64.b64encode(raw).decode("ascii")
         element.set("xlink:href", f"data:{resolved_mime};base64,{encoded}")
-    elif data_base64 is not None:
-        element.set("xlink:href", f"data:{mime or 'image/png'};base64,{data_base64}")
+    elif max_px is not None:
+        raise InvalidArgument("max_px needs path or data_base64: there are no bytes to downscale")
     elif href is not None:
         element.set("xlink:href", href)
 

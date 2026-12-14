@@ -17,7 +17,11 @@ fork adds:
   licence (no organisation-specific defaults); `source_line` and `lead` cover a completely
   redrawn port and a derivative port.
 - **`audit_document`** — canvas bounds, text collisions, text-over-artwork, hand-rolled math,
-  upload safety; every error is fatal before export.
+  upload safety, and a `document-too-large` warning when the serialized SVG exceeds the
+  wiki's 2 MiB native-render limit; every error is fatal before export.
+- **Embedded raster sizing** — `add_image(max_px=…)` downscales an embedded image (Pillow,
+  Lanczos; JPEG stays JPEG, WebP stays WebP, the rest becomes PNG) before base64-encoding
+  it, so a figure carrying a photo can stay under that ceiling; placement is untouched.
 - **`validate_svg`** — static upload-safety check (scripts, event handlers, external `href`,
   `foreignObject`, embedded SVG documents). An `<a>` link to `http(s)` is allowed, matching
   MediaWiki's SVG upload check.
