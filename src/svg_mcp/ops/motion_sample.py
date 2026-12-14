@@ -262,9 +262,7 @@ def _lerp_transform(a: str, b: str, t: float) -> str | None:
     for (name_a, args_a), (name_b, args_b) in zip(first, second, strict=True):
         if name_a != name_b or len(args_a) != len(args_b):
             return None
-        out.append(
-            (name_a, tuple(_lerp(x, y, t) for x, y in zip(args_a, args_b, strict=True)))
-        )
+        out.append((name_a, tuple(_lerp(x, y, t) for x, y in zip(args_a, args_b, strict=True))))
     return serialize_transform(out)
 
 
@@ -280,10 +278,7 @@ def lerp_value(a: str, b: str, t: float) -> str:
         return f"{_compact(_lerp(number_a[0], number_b[0], t))}{number_a[1]}"
     colour_a, colour_b = _hex_rgba(a), _hex_rgba(b)
     if colour_a is not None and colour_b is not None:
-        channels = [
-            round(_lerp(x, y, t))
-            for x, y in zip(colour_a[:3], colour_b[:3], strict=True)
-        ]
+        channels = [round(_lerp(x, y, t)) for x, y in zip(colour_a[:3], colour_b[:3], strict=True)]
         alpha = _lerp(colour_a[3], colour_b[3], t)
         rgb = "#" + "".join(f"{channel:02x}" for channel in channels)
         return rgb if alpha >= 0.999 else f"{rgb}{round(alpha * 255):02x}"

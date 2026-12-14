@@ -126,9 +126,7 @@ def add_animation(
             "pass from/to stops, or dash='auto' for a draw-on"
         )
     if dash is not None and any("stroke-dashoffset" in frame.properties for frame in frames):
-        raise MotionError(
-            "dash='auto' sets stroke-dashoffset itself; remove it from the keyframes"
-        )
+        raise MotionError("dash='auto' sets stroke-dashoffset itself; remove it from the keyframes")
     _check_enum(direction, DIRECTIONS, "direction")
     _check_enum(fill, FILL_MODES, "fill")
     seconds = parse_duration(duration)

@@ -6771,9 +6771,7 @@ def add_smil_animation(
 
 
 @tool
-def list_animations(
-    *, document_id: str, target: str | None = None
-) -> dict[str, Any]:
+def list_animations(*, document_id: str, target: str | None = None) -> dict[str, Any]:
     """List the document's animation tracks, their timeline, and whether frames can show them.
 
     Args:
@@ -6816,9 +6814,7 @@ def _filmstrip_png(
         svg, frame_notes = _bake_motion(doc, time)
         notes.extend(note for note in frame_notes if note not in notes)
         pngs.append(renderer.render(RenderRequest(svg=svg, width=width)).png)
-    png, strip_width, strip_height = _compose_frames(
-        pngs, [f"t={time:.2f}s" for time in times]
-    )
+    png, strip_width, strip_height = _compose_frames(pngs, [f"t={time:.2f}s" for time in times])
     return png, strip_width, strip_height, times, notes
 
 
@@ -6852,9 +6848,7 @@ def render_filmstrip(
     )
     summary = _filmstrip_summary(times, notes)
     if path is not None:
-        target = write_render_file(
-            _fs.resolve_write(path, tuple(_get_settings().write_dirs)), png
-        )
+        target = write_render_file(_fs.resolve_write(path, tuple(_get_settings().write_dirs)), png)
         summary = f"{summary}; written to {target}"
     result = RenderResult(
         png=png,

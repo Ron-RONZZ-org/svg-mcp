@@ -182,9 +182,7 @@ class Track:
         """False for what a frozen frame cannot show: a ``d`` morph."""
         if self.kind != "smil":
             return True
-        return not (
-            self.smil.get("kind") == "animate" and self.smil.get("attribute_name") == "d"
-        )
+        return not (self.smil.get("kind") == "animate" and self.smil.get("attribute_name") == "d")
 
     def is_transform_track(self) -> bool:
         if self.kind == "css":
@@ -353,9 +351,7 @@ class MotionRegistry:
             result[target] = {
                 "animation-name": ",".join(track.name for track in tracks),
                 "animation-duration": ",".join(f"{_num(track.duration)}s" for track in tracks),
-                "animation-timing-function": ",".join(
-                    _sanitize(track.easing) for track in tracks
-                ),
+                "animation-timing-function": ",".join(_sanitize(track.easing) for track in tracks),
                 "animation-delay": ",".join(f"{_num(track.delay)}s" for track in tracks),
                 "animation-iteration-count": ",".join(
                     "infinite" if track.iterations == "infinite" else str(track.iterations)

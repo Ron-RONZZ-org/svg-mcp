@@ -216,9 +216,7 @@ def test_css_emission_and_inline_binding() -> None:
         fill="both",
         delay=0.3,
     )
-    assert doc.motion.css() == (
-        "@keyframes m-box{0%{opacity:0} 100%{opacity:1}}"
-    )
+    assert doc.motion.css() == ("@keyframes m-box{0%{opacity:0} 100%{opacity:1}}")
     style = str(rect.get("style"))  # type: ignore[attr-defined]
     assert "animation-name:m-box" in style
     assert "animation-duration:0.9s" in style
@@ -298,9 +296,7 @@ def test_frames_and_timeline() -> None:
 
 def test_infinite_tracks_skip_the_end_frame() -> None:
     doc, _rect = _doc_with_rect()
-    add_animation(
-        doc, targets="box", keyframes=_fade(), duration=2.0, iterations="infinite"
-    )
+    add_animation(doc, targets="box", keyframes=_fade(), duration=2.0, iterations="infinite")
     assert all_infinite(doc) is True
     assert frame_times(doc, 4) == pytest.approx([0.0, 0.5, 1.0, 1.5])
 
@@ -420,9 +416,7 @@ def test_audit_reports_a_dangling_track() -> None:
 
 def test_audit_reports_a_loop_jump() -> None:
     doc, _rect = _doc_with_rect()
-    add_animation(
-        doc, targets="box", keyframes=_fade(), duration=1.0, iterations="infinite"
-    )
+    add_animation(doc, targets="box", keyframes=_fade(), duration=1.0, iterations="infinite")
     report = audit_document(doc)
     codes = {finding["code"] for finding in report["warnings"]}
     assert "motion-loop-jump" in codes

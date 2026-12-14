@@ -211,9 +211,7 @@ def main() -> int:
             )
             mark = "  ok" if error <= TOLERANCE_PX else "FAIL"
             failures += 0 if error <= TOLERANCE_PX else 1
-            print(
-                f"{node_id:>4} {time:>4.1f} {left:>13.2f} {our_left:>13.2f} {error:>7.2f} {mark}"
-            )
+            print(f"{node_id:>4} {time:>4.1f} {left:>13.2f} {our_left:>13.2f} {error:>7.2f} {mark}")
 
     browser_length = float(rows["draw-length"][0][5].split("<")[0])
     element = doc.svg.getElementById("draw")
@@ -221,10 +219,7 @@ def main() -> int:
     relative = abs(our_length - browser_length) / browser_length
     mark = "  ok" if relative <= 1e-3 else "FAIL"
     failures += 0 if relative <= 1e-3 else 1
-    print(
-        f" draw  len {browser_length:>13.2f} {our_length:>13.2f} "
-        f"{relative * 100:>6.3f}% {mark}"
-    )
+    print(f" draw  len {browser_length:>13.2f} {our_length:>13.2f} {relative * 100:>6.3f}% {mark}")
     if math.isnan(relative):
         return 1
     print("all comparisons within tolerance" if failures == 0 else f"{failures} mismatch(es)")
