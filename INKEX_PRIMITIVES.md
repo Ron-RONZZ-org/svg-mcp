@@ -197,7 +197,7 @@ SpecularLighting, DistantLight, PointLight, SpotLight.
 
 | inkex API | SVG tag | Tool | Tier | Notes |
 |---|---|---|---|---|
-| `Image` (`RectangleBase`) | `image` | `add_image(href \| bytes, x,y,width,height, preserve_aspect_ratio?, embed?)` | 1 | external href or embedded data URI. |
+| `Image` (`RectangleBase`) | `image` | `add_image(href \| bytes, x,y,width,height, max_px?, preserve_aspect_ratio?, embed?)` | 1 | external href or embedded data URI; `max_px` downscales the embedded pixels first. |
 | (manual embed — no `embed_image` in 1.4.1) | — | (the `embed=True` path) | 1 | base64-encode bytes, sniff MIME, set `xlink:href = data:{mime};base64,…`. We own this. |
 | (extract) | — | `extract_image(target,path)` | 2 | manual: split `data:…;base64,` and `b64decode` (no inkex extract). |
 
