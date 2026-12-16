@@ -40,9 +40,7 @@ def _prune_motion_tracks(doc: Document, elements: list[object]) -> None:
                 doomed.add(str(node_id))
     if not doomed or not doc.motion.tracks:
         return
-    for name in [
-        name for name, track in doc.motion.tracks.items() if track.target in doomed
-    ]:
+    for name in [name for name, track in doc.motion.tracks.items() if track.target in doomed]:
         del doc.motion.tracks[name]
 
 

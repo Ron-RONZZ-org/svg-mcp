@@ -669,9 +669,7 @@ def test_delete_prunes_motion_tracks_on_the_node_and_its_descendants() -> None:
     child.set_id("panel-box")
     child.label = "panel-box"
     add_animation(doc, targets="panel", keyframes=_fade(), duration=1.0)
-    add_smil_animation(
-        doc, target="panel-box", kind="animateMotion", path="M 0 0 L 10 0", dur=1
-    )
+    add_smil_animation(doc, target="panel-box", kind="animateMotion", path="M 0 0 L 10 0", dur=1)
     delete_node(doc, "panel")
     assert doc.motion.tracks == {}
 

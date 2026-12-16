@@ -7204,9 +7204,7 @@ def add_math(
         The new path node's {id, tag, name}, plus `auto_styles`.
     """
     doc = _doc(document_id)
-    ref = _add_math(
-        doc, tex=tex, x=x, y=y, size=size, color=color, name=name, parent=parent
-    )
+    ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, name=name, parent=parent)
     return _placed(doc, ref)
 
 
