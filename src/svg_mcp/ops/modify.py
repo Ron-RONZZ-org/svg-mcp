@@ -258,19 +258,25 @@ def lower_node(doc: Document, target: str) -> NodeRef:
 def duplicate(
     doc: Document, target: str, into: str | None = None, style: Style | None = None
 ) -> NodeRef:
-    """Duplicate a node (fresh id, name suffixed ``-copy``); optionally move it and restyle it.
+    """Duplicate a node (fresh id, uniquely suffixed name); optionally move it and restyle it.
 
-    The copy's friendly name gets a ``-copy`` suffix so it doesn't collide with the original
-    under name-based resolution. The deep copy preserves geometry, parametric specs (so a copied
-    squircle/star/… stays editable), and transform. Pass ``style`` to REPLACE the copy's top-level
-    style in the same call (handy for cloning a shape in a different color); paint shorthands
-    (``@name``) and ``url(#id)`` refs are resolved. Omit ``style`` to keep the original's style.
+    The copy's friendly name gets a ``-copy`` suffix (``-copy-2``, ``-copy-3``, … if that is
+    already taken) so it doesn't collide under name-based resolution. The deep copy preserves
+    geometry, parametric specs (so a copied squircle/star/… stays editable), and transform. Pass
+    ``style`` to REPLACE the copy's top-level style in the same call (handy for cloning a shape
+    in a different color); paint shorthands (``@name``) and ``url(#id)`` refs are resolved. Omit
+    ``style`` to keep the original's style.
     """
     element = doc.resolve(target)
     copy = element.duplicate()
     label = getattr(copy, "label", None)
     if label:
-        copy.label = f"{label}-copy"
+        candidate = f"{label}-copy"
+        suffix = 2
+        while doc.name_warning(candidate) is not None:
+            candidate = f"{label}-copy-{suffix}"
+            suffix += 1
+        copy.label = candidate
     if into is not None:
         doc.resolve_parent(into).add(copy)
     if style is not None:
