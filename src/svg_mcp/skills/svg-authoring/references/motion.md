@@ -97,6 +97,8 @@ shapes or animating a transform.
 - `motion-off-canvas` (warning) — a node leaves the canvas at a sampled time.
 - `motion-smil-unsampled` (note) — a `d` morph, which no frame can show.
 - `motion-many` (note) — more than four concurrent tracks.
+- `motion-scale-origin` (warning) — a `<rect>` scale track uses the default centre origin;
+  set `transform_origin` to the baseline (`scaleY`) or edge (`scaleX`) so bars stay on their axis.
 
 ## Export and round-trip
 

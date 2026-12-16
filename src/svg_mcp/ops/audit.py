@@ -255,6 +255,23 @@ def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Findin
                         "loop jumps; use direction='alternate' or make the ends match",
                     )
                 )
+        if track.kind == "css" and tag == "rect" and track.origin == "center":
+            scales = any(
+                re.search(r"(?<![A-Za-z])scale(?:X|Y|3d)?\s*\(", str(value))
+                for frame in track.keyframes
+                for key, value in frame.properties.items()
+                if key == "transform"
+            )
+            if scales:
+                warnings.append(
+                    Finding(
+                        "motion-scale-origin",
+                        track.target,
+                        f"{track.name!r} scales a <rect> about its centre; set transform_origin "
+                        "to the anchor ([x_center, baseline_y] for scaleY or [left_x, y_center] "
+                        "for scaleX) so the bar stays on its axis",
+                    )
+                )
 
     if canvas is not None:
         try:

@@ -989,22 +989,34 @@ def delete_document(*, document_id: str) -> str:
 
 
 @tool
-def export_svg(*, document_id: str, path: str | None = None) -> str:
-    """Serialize a document to SVG source text, optionally writing it to an allowed path.
+def export_svg(
+    *, document_id: str, path: str | None = None, include_svg: bool = False
+) -> str:
+    """Serialize a document to SVG and optionally write it to an allowed path.
 
     Args:
         path: Optional output file inside a configured write directory. Written atomically
-            before the call returns; the SVG source is still returned.
+            before the call returns.
+        include_svg: Return the complete SVG source instead of a short summary. Default
+            false keeps the tool result small (path + byte count); pass true only when the
+            caller genuinely needs the XML.
 
     Returns:
-        The complete SVG document as a string.
+        A short summary with the written path and byte count; or the complete SVG source
+        when ``include_svg`` is true.
     """
     svg = _export_svg(_doc(document_id))
+    size = len(svg.encode("utf-8"))
+    target = None
     if path is not None:
         target = _fs.resolve_write(path, tuple(_get_settings().write_dirs))
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(svg, encoding="utf-8")
-    return svg
+    if include_svg:
+        return svg
+    if target is not None:
+        return f"Exported SVG to {target} ({size} bytes)"
+    return f"SVG is {size} bytes; pass include_svg=true to return the source"
 
 
 @tool

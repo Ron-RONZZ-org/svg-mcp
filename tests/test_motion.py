@@ -435,6 +435,39 @@ def test_audit_accepts_a_closed_loop() -> None:
     assert "motion-loop-jump" not in codes
 
 
+def test_audit_warns_rect_scale_about_center() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=1.0,
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(1)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(0.5)"}},
+        ],
+    )
+    report = audit_document(doc)
+    codes = {finding["code"] for finding in report["warnings"]}
+    assert "motion-scale-origin" in codes
+
+
+def test_audit_accepts_rect_scale_anchored_to_baseline() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=1.0,
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(1)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(0.5)"}},
+        ],
+    )
+    report = audit_document(doc)
+    codes = {finding["code"] for finding in report["warnings"]}
+    assert "motion-scale-origin" not in codes
+
+
 def test_audit_reports_unsampled_path_morph() -> None:
     doc = Document.create(200, 200)
     path = doc.svg.add(inkex.PathElement(d="M 0 0 L 10 10"))
