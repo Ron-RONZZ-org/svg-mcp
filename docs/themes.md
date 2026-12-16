@@ -92,7 +92,11 @@ bare node.
 **The precedence rule in one sentence: if you typed it, it sticks; if the theme supplied
 it, it stays linked.** A node's inline `style` is explicit — it beats every class rule and
 deliberately does not follow theme or variant switches. Everything theme-derived updates
-when the theme does.
+when the theme does. An inline style value may still *name* a theme token instead of a
+literal (`"ink"`, `"--ink"`, `"var(--ink)"`, with an optional `var()` fallback); it is
+resolved against the serving theme once, when the style is applied, so inline styles keep
+their explicit-resolved semantics. Motion keyframes keep the token and re-resolve on every
+materialisation (see `docs/motion.md`).
 
 ## Scoped application
 

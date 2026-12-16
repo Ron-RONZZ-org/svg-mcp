@@ -50,9 +50,12 @@ connection and a second upload directory.
    `SVG_MCP_PROFILE=""` (all 193 tools registered) with each model's OWUI
    `toolFilter` as the gate. No new profile is added; the Animator's frontmatter
    gains the motion tools.
-5. **Tokens are values.** A keyframe may name a theme token (`fill: "series-2"`,
-   `stroke: "ink"`); it is resolved at materialisation, so an animated figure
-   cannot drift off the house palette.
+5. **Tokens are values.** A style value or keyframe may name a theme token
+   (`fill: "series-2"`, `stroke: "ink"`, `var(--ink)`); the registry keeps the
+   token reference and the keyframe is resolved at materialisation, so an animated
+   figure follows a variant switch and cannot drift off the house palette. (An
+   explicit inline `style` resolves when applied, matching the rule that explicit
+   inline style does not follow theme switches — see `docs/themes.md`.)
 
 ## Data model — `src/svg_mcp/model/motion.py`
 
@@ -85,8 +88,9 @@ positive duration. Failures raise `MotionError` — a new subclass in
 `model/errors.py` — naming the field and the offending value.
 
 Tracks are keyed by the target's **id**, so renaming a node (`set_name`) cannot
-orphan its motion, and `delete_node` is detected in the
-audit rather than silently keeping a dead track.
+orphan its motion. `delete_node`/`delete_nodes` prune tracks whose target is the
+deleted node or one of its descendants; the audit still reports any track left
+orphaned by a direct DOM edit (`motion-dangling`).
 
 ## Serialisation
 
@@ -184,13 +188,17 @@ duplicated), otherwise inclusive across `[0, T]`.
 are evaluated, not merely noted:
 
 - `animateMotion` — the path is flattened once (the same helper as `dash="auto"`)
-  and cumulative arc length gives the point at `t/dur` under `calcMode="linear"`
-  (the default) and `"paced"`; `rotate="auto"` also writes the tangent as a
-  rotation about that point. The result is a `transform` on the clone.
+  and cumulative arc length gives the point at `t/dur`; `calcMode` is honoured
+  (`paced` by default for `animateMotion`, plus `linear` and `discrete`), and
+  `keyTimes`/`keyPoints` (semicolon-separated, validated at `add_smil_animation`)
+  map time to path fraction; `rotate="auto"` also writes the tangent as a rotation
+  about that point. The result is a `transform` on the clone.
 - `animateTransform` — `translate`/`scale`/`rotate` interpolate like their CSS
-  counterparts and reuse the same origin wrapper.
+  counterparts and reuse the same origin wrapper; `calcMode` (`linear` default,
+  `discrete`) and `keyTimes` are honoured.
 - `<animate>` on a presentation attribute — scalar or hex-colour interpolation,
-  written to the attribute (or the inline style).
+  written to the attribute (or the inline style); `calcMode`/`keyTimes` are
+  honoured, as are theme tokens in `from`/`to`/`values`.
 - `<animate>` on `d` (path morphing) is **not** sampled: it needs command-by-command
   interpolation, so the clone keeps the base path. It is the only remaining
   unsampled case, and the frame reports it.
