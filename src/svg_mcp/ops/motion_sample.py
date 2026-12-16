@@ -675,7 +675,9 @@ def bake_tree(doc: Document, t: float) -> tuple[Any, list[str]]:
     """
     root: Any = copy.deepcopy(doc.svg)
     notes: list[str] = []
-    for track in doc.motion.tracks.values():
+    tokens = doc.theme_tokens()
+    for raw_track in doc.motion.tracks.values():
+        track = raw_track.resolved(tokens)
         progress = progress_at(track, t)
         if progress is None:
             continue

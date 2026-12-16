@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import contextlib
 
+import inkex
+
 from ..model.document import Document
+from ..model.errors import InvalidArgument
+from ..theme.tokens import resolve_style_tokens
 
 Style = dict[str, str]
 
@@ -32,7 +36,7 @@ def resolve_paint_refs(doc: Document, style: Style | None) -> Style | None:
     """
     if not style:
         return style
-    resolved = dict(style)
+    resolved = dict(resolve_style_tokens(dict(style), doc.theme_tokens()) or {})
     for key in ("fill", "stroke", *_MARKER_KEYS):
         value = resolved.get(key)
         if not value or value == "none":
@@ -49,4 +53,18 @@ def resolve_paint_refs(doc: Document, style: Style | None) -> Style | None:
             # says ``marker-start: triangle`` is not valid CSS.
             with contextlib.suppress(Exception):  # unresolvable → leave as-is
                 resolved[key] = doc.resolve(value).get_id(as_url=2)
+    for key in ("fill", "stroke"):
+        check = resolved.get(key)
+        if check is None or check in ("none", "currentColor", "transparent"):
+            continue
+        if check.startswith(("url(", "@")):
+            continue
+        try:
+            inkex.Color(check)
+        except Exception as exc:
+            available = ", ".join(sorted(doc.theme_tokens())) or "(no theme loaded)"
+            raise InvalidArgument(
+                f"{key} {check!r} is neither a valid CSS color nor a theme token; "
+                f"available tokens: {available}"
+            ) from exc
     return resolved

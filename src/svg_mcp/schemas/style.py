@@ -14,6 +14,11 @@ import inkex
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 _PAINT_KEYWORDS = {"none", "currentColor", "transparent"}
+#: A bare theme-token name (``ink``, ``series-2``) or a custom property (``--ink``). A token is
+#: resolved against the serving theme in the ops layer, where its value is known; a bare name
+#: that matches nothing there is rejected as an unknown token / invalid color.
+_TOKEN_NAME = re.compile(r"^(?:--)?[A-Za-z][A-Za-z0-9_-]*$")
+_VAR_CALL = re.compile(r"^var\(")
 
 #: A CSS font-size that is just a number, e.g. "80" — CSS needs a unit, so it means px.
 _BARE_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
@@ -50,6 +55,8 @@ def _validate_color(value: str) -> str:
     colors are validated by attempting to parse them with inkex's color parser.
     """
     if value in _PAINT_KEYWORDS or value.startswith(("url(", "@")):
+        return value
+    if _VAR_CALL.match(value) or _TOKEN_NAME.fullmatch(value):
         return value
     try:
         inkex.Color(value)

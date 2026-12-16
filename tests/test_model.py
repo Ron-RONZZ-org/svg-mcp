@@ -58,7 +58,7 @@ def test_style_schema_validation_and_application() -> None:
     assert "fill:#ff0000" in svg.replace(" ", "")
 
     with pytest.raises(ValueError):
-        ShapeStyle(fill="not-a-color")
+        ShapeStyle(fill="not a color")
 
 
 def test_layers_groups_and_outline() -> None:

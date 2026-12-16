@@ -176,6 +176,15 @@ class Document:
         sheet.set_id(self._STYLESHEET_ID)
         return sheet
 
+    def theme_tokens(self) -> dict[str, str]:
+        """The effective resolved theme token table (resident themes in cascade order)."""
+        tokens: dict[str, str] = {}
+        for name in self.theme_css:
+            meta = self.theme_meta.get(name)
+            if meta is not None:
+                tokens.update(meta.tokens)
+        return tokens
+
     def sync_stylesheet(self) -> None:
         """Rewrite the single ``<style>`` sheet from the live registries, in precedence order.
 
@@ -190,7 +199,7 @@ class Document:
             "." + name + " { " + "; ".join(f"{k}:{v}" for k, v in props.items()) + " }"
             for name, props in self.styles.items()
         )
-        motion = self.motion.css()
+        motion = self.motion.css(self.theme_tokens())
         if motion:
             blocks.append(motion)
         if not blocks:

@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import lxml.etree as etree
 import tinycss2
 
+from ..theme.tokens import resolve_token_value
 from .errors import MotionError
 
 if TYPE_CHECKING:
@@ -212,6 +213,33 @@ class Track:
             self.smil.get("kind") == "animateMotion"
         )
 
+    def resolved(self, tokens: Mapping[str, str]) -> Track:
+        """A copy with theme tokens substituted in keyframe/SMIL values (registry stays intact)."""
+        if not tokens:
+            return self
+        if self.kind == "css":
+            frames = tuple(
+                Keyframe(
+                    frame.offset,
+                    {
+                        key: resolve_token_value(value, tokens, field=f"{self.name}.{key}")
+                        for key, value in frame.properties.items()
+                    },
+                )
+                for frame in self.keyframes
+            )
+            return replace(self, keyframes=frames)
+        spec = dict(self.smil)
+        for key in ("from", "to"):
+            if key in spec:
+                spec[key] = resolve_token_value(spec[key], tokens, field=f"{self.name}.{key}")
+        if "values" in spec:
+            spec["values"] = ";".join(
+                resolve_token_value(part, tokens, field=f"{self.name}.values")
+                for part in spec["values"].split(";")
+            )
+        return replace(self, smil=spec)
+
     # -- (de)serialisation ------------------------------------------------
 
     def as_dict(self) -> dict[str, Any]:
@@ -346,17 +374,18 @@ class MotionRegistry:
 
     # -- emission ---------------------------------------------------------
 
-    def css(self) -> str:
+    def css(self, tokens: Mapping[str, str] | None = None) -> str:
         """The full ``@keyframes`` block (empty when there are no CSS tracks)."""
         blocks: list[str] = []
         for track in self.tracks.values():
             if track.kind != "css":
                 continue
+            source = track.resolved(tokens) if tokens else track
             stops = " ".join(
                 f"{_num(frame.offset * 100)}%{{"
                 + ";".join(f"{kebab(k)}:{_sanitize(v)}" for k, v in frame.properties.items())
                 + "}"
-                for frame in track.keyframes
+                for frame in source.keyframes
             )
             blocks.append(f"@keyframes {track.name}{{{stops}}}")
         return "\n".join(blocks)
