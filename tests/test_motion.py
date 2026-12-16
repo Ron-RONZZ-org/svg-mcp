@@ -159,10 +159,21 @@ def test_lerp_value_kinds() -> None:
     assert lerp_value("none", "block", 0.6) == "block"
 
 
+def test_negative_numbers_keep_their_sign() -> None:
+    assert lerp_value("0", "-10", 0.5) == "-5"
+    assert lerp_value("0px", "-10px", 0.5) == "-5px"
+    assert lerp_value("translate(0px, 0px)", "translate(-110px, 138px)", 0.5) == (
+        "translate(-55, 69)"
+    )
+    assert to_svg_transform("translate(-55px, 69px)") == "translate(-55, 69)"
+
+
 def test_to_svg_transform_axis_shorthands() -> None:
     assert to_svg_transform("translateX(10px)") == "translate(10, 0)"
     assert to_svg_transform("scaleY(2)") == "scale(1, 2)"
+    assert to_svg_transform("translateX(-10px)") == "translate(-10, 0)"
     assert to_svg_transform("rotate(45deg)") == "rotate(45)"
+    assert to_svg_transform("rotate(-45deg)") == "rotate(-45)"
     assert to_svg_transform("matrix(1,0,0,1,0,0)") == "matrix(1, 0, 0, 1, 0, 0)"
     assert to_svg_transform("rotateZ(1)") is None
 

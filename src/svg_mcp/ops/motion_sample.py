@@ -25,7 +25,7 @@ from .paths import path_point
 # Durations and easing
 # ---------------------------------------------------------------------------
 
-_NUMBER_UNIT = re.compile(r"^-?(\d+\.?\d*|\.\d+)([a-z%]*)$", re.IGNORECASE)
+_NUMBER_UNIT = re.compile(r"^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$", re.IGNORECASE)
 _TRANSFORM_FN = re.compile(r"([a-zA-Z]+)\(([^)]*)\)")
 #: Functions SVG's transform attribute understands, plus the CSS axis shorthands rewritten below.
 _SVG_TRANSFORMS = {
