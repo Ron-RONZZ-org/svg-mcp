@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import lxml.etree as etree
 import tinycss2
 
-from ..theme.tokens import resolve_token_value
+from ..theme.tokens import bare_tokens_allowed, resolve_token_value
 from .errors import MotionError
 
 if TYPE_CHECKING:
@@ -222,7 +222,12 @@ class Track:
                 Keyframe(
                     frame.offset,
                     {
-                        key: resolve_token_value(value, tokens, field=f"{self.name}.{key}")
+                        key: resolve_token_value(
+                            value,
+                            tokens,
+                            field=f"{self.name}.{key}",
+                            allow_bare=bare_tokens_allowed(key),
+                        )
                         for key, value in frame.properties.items()
                     },
                 )
@@ -230,12 +235,21 @@ class Track:
             )
             return replace(self, keyframes=frames)
         spec = dict(self.smil)
+        attribute = spec.get("attribute_name", "")
+        allow_bare = bare_tokens_allowed(attribute) if attribute else True
         for key in ("from", "to"):
             if key in spec:
-                spec[key] = resolve_token_value(spec[key], tokens, field=f"{self.name}.{key}")
+                spec[key] = resolve_token_value(
+                    spec[key],
+                    tokens,
+                    field=f"{self.name}.{key}",
+                    allow_bare=allow_bare,
+                )
         if "values" in spec:
             spec["values"] = ";".join(
-                resolve_token_value(part, tokens, field=f"{self.name}.values")
+                resolve_token_value(
+                    part, tokens, field=f"{self.name}.values", allow_bare=allow_bare
+                )
                 for part in spec["values"].split(";")
             )
         return replace(self, smil=spec)

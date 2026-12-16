@@ -16,13 +16,46 @@ from .css import resolve_var_value
 
 TokenTable = Mapping[str, str]
 
+#: Properties whose value is an enumerated CSS keyword, not a token name. ``paint-order: stroke``
+#: must stay the keyword even though a theme defines a colour token called ``--stroke``; an
+#: explicit ``var(--stroke)`` or ``--stroke`` still resolves everywhere.
+_KEYWORD_ONLY_PROPERTIES = frozenset(
+    {
+        "paint-order",
+        "fill-rule",
+        "clip-rule",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "text-anchor",
+        "font-style",
+        "font-weight",
+        "dominant-baseline",
+        "text-decoration",
+        "visibility",
+        "display",
+        "overflow",
+        "mix-blend-mode",
+        "transform-origin",
+        "transform-box",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+    }
+)
 
-def resolve_token_value(value: str, tokens: TokenTable, *, field: str = "value") -> str:
+
+def resolve_token_value(
+    value: str,
+    tokens: TokenTable,
+    *,
+    field: str = "value",
+    allow_bare: bool = True,
+) -> str:
     """Resolve a single token reference, or return ``value`` unchanged when it is not one.
 
     ``var(...)`` must resolve (an unknown token with no fallback is an error); a bare name or
-    ``--name`` resolves only when the serving themes define that token, so ordinary CSS keywords
-    and colours pass through untouched.
+    ``--name`` resolves only when the serving themes define that token *and* the property accepts
+    a token value, so ordinary CSS keywords and colours pass through untouched.
     """
     if not isinstance(value, str):
         return value
@@ -32,6 +65,8 @@ def resolve_token_value(value: str, tokens: TokenTable, *, field: str = "value")
         except ThemeError as exc:
             raise InvalidArgument(f"theme token in {field}: {exc}") from exc
     stripped = value.strip()
+    if not allow_bare and not stripped.startswith("--"):
+        return value
     key = stripped if stripped.startswith("--") else f"--{stripped}"
     if key in tokens:
         return tokens[key]
@@ -43,6 +78,18 @@ def resolve_style_tokens(style: dict[str, str] | None, tokens: TokenTable) -> di
     if not style or not tokens:
         return style
     return {
-        key: resolve_token_value(value, tokens, field=key) if isinstance(value, str) else value
+        key: resolve_token_value(
+            value,
+            tokens,
+            field=key,
+            allow_bare=key not in _KEYWORD_ONLY_PROPERTIES,
+        )
+        if isinstance(value, str)
+        else value
         for key, value in style.items()
     }
+
+
+def bare_tokens_allowed(property_name: str) -> bool:
+    """Whether a bare token name may resolve for this CSS/SVG presentation property."""
+    return property_name not in _KEYWORD_ONLY_PROPERTIES
