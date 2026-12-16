@@ -658,6 +658,31 @@ def test_audit_tolerates_an_animated_group_at_zero_opacity() -> None:
     assert not any(f["code"] == "motion-off-canvas" for f in report["warnings"])
 
 
+def test_delete_prunes_motion_tracks_on_the_node_and_its_descendants() -> None:
+    from svg_mcp.ops.modify import delete_node, delete_nodes
+
+    doc = Document.create(300, 200)
+    group = doc.svg.add(inkex.Group())
+    group.set_id("panel")
+    group.label = "panel"
+    child = group.add(inkex.Rectangle.new(20, 20, 60, 40))
+    child.set_id("panel-box")
+    child.label = "panel-box"
+    add_animation(doc, targets="panel", keyframes=_fade(), duration=1.0)
+    add_smil_animation(
+        doc, target="panel-box", kind="animateMotion", path="M 0 0 L 10 0", dur=1
+    )
+    delete_node(doc, "panel")
+    assert doc.motion.tracks == {}
+
+    other = doc.svg.add(inkex.Rectangle.new(0, 0, 10, 10))
+    other.set_id("other")
+    other.label = "other"
+    add_animation(doc, targets="other", keyframes=_fade(), duration=1.0)
+    delete_nodes(doc, ["other"])
+    assert doc.motion.tracks == {}
+
+
 def test_audit_reports_unsampled_path_morph() -> None:
     doc = Document.create(200, 200)
     path = doc.svg.add(inkex.PathElement(d="M 0 0 L 10 10"))

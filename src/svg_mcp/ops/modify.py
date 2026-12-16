@@ -30,9 +30,26 @@ def set_name(doc: Document, target: str, name: str) -> NodeRef:
     return _ref(element)
 
 
+def _prune_motion_tracks(doc: Document, elements: list[object]) -> None:
+    """Drop tracks whose target is one of the elements or any of its descendants."""
+    doomed: set[str] = set()
+    for element in elements:
+        for node in element.iter():  # type: ignore[attr-defined]
+            node_id = node.get("id")
+            if node_id:
+                doomed.add(str(node_id))
+    if not doomed or not doc.motion.tracks:
+        return
+    for name in [
+        name for name, track in doc.motion.tracks.items() if track.target in doomed
+    ]:
+        del doc.motion.tracks[name]
+
+
 def delete_node(doc: Document, target: str) -> str:
     element = doc.resolve(target)
     node_id = str(element.get_id())
+    _prune_motion_tracks(doc, [element])
     element.delete()
     return node_id
 
@@ -44,6 +61,7 @@ def delete_nodes(doc: Document, targets: list[str]) -> list[str]:
     call (nothing is removed) rather than leaving a half-applied delete.
     """
     elements = [doc.resolve(t) for t in targets]
+    _prune_motion_tracks(doc, list(elements))
     deleted: list[str] = []
     for element in elements:
         deleted.append(str(element.get_id()))
