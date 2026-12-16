@@ -989,9 +989,7 @@ def delete_document(*, document_id: str) -> str:
 
 
 @tool
-def export_svg(
-    *, document_id: str, path: str | None = None, include_svg: bool = False
-) -> str:
+def export_svg(*, document_id: str, path: str | None = None, include_svg: bool = False) -> str:
     """Serialize a document to SVG and optionally write it to an allowed path.
 
     Args:
