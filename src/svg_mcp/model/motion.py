@@ -92,6 +92,27 @@ def kebab(prop: str) -> str:
     return re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(), prop.strip())
 
 
+def parse_smil_numbers(value: str, field: str) -> list[float]:
+    """Parse a semicolon-separated SMIL timing list (``keyTimes`` / ``keyPoints``).
+
+    SMIL separates items with ``;``; commas and whitespace are accepted too so a value
+    written either way round-trips. Each number must be in [0, 1] and the list must be
+    non-decreasing; anything else is a :class:`MotionError` naming the field.
+    """
+    parts = [part for part in re.split(r"[;,\s]+", str(value).strip()) if part]
+    if len(parts) < 2:
+        raise MotionError(f"{field} must contain at least two numbers, got {value!r}")
+    try:
+        numbers = [float(part) for part in parts]
+    except ValueError:
+        raise MotionError(f"{field} must contain only numbers, got {value!r}") from None
+    if any(number < 0.0 or number > 1.0 for number in numbers):
+        raise MotionError(f"{field} values must be between 0 and 1, got {value!r}")
+    if any(later < earlier for earlier, later in zip(numbers, numbers[1:], strict=False)):
+        raise MotionError(f"{field} must be non-decreasing, got {value!r}")
+    return numbers
+
+
 def css_ident(text: str, *, fallback: str = "anim") -> str:
     """A safe, prefixed CSS identifier for a track (``m-slide-in``).
 

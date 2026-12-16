@@ -20,6 +20,7 @@ from svg_mcp.ops.motion import (
 from svg_mcp.ops.motion_sample import (
     all_infinite,
     bake,
+    bake_tree,
     frame_times,
     lerp_value,
     progress_at,
@@ -275,6 +276,192 @@ def test_smil_motion_path_is_sampled() -> None:
     )
     svg, _notes = bake(doc, 2.0)
     assert 'transform="translate(200, 50)"' in svg
+
+
+def test_smil_motion_key_points_and_key_times_are_sampled() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="linear",
+        key_points="0;0.5;1",
+        key_times="0;0.25;1",
+        dur=4,
+    )
+    box = bake_tree(doc, 0.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(35, 0)"
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(60, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(85, 0)"
+
+
+def test_smil_motion_discrete_steps_use_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="discrete",
+        key_points="0;0.2;1",
+        key_times="0;0.5;0.95",
+        dur=4,
+    )
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(30, 0)"
+    box = bake_tree(doc, 3.9)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(110, 0)"
+
+
+def test_smil_motion_key_times_without_key_points() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="discrete",
+        key_times="0;0.5;1",
+        dur=4,
+    )
+    box = bake_tree(doc, 0.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(60, 0)"
+
+
+def test_smil_animate_discrete_and_linear_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animate",
+        attribute_name="opacity",
+        values="0.2;1;0.5",
+        key_times="0;0.25;1",
+        calc_mode="linear",
+        dur=4,
+    )
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.75"
+    doc2, _rect2 = _doc_with_rect()
+    add_smil_animation(
+        doc2,
+        target="box",
+        kind="animate",
+        attribute_name="opacity",
+        values="0.2;1;0.5",
+        key_times="0;0.5;0.95",
+        calc_mode="discrete",
+        dur=4,
+    )
+    box = bake_tree(doc2, 1.0)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.2"
+    box = bake_tree(doc2, 2.5)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "1"
+    box = bake_tree(doc2, 3.9)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.5"
+
+
+def test_smil_animate_transform_discrete_and_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateTransform",
+        type="translate",
+        values="translate(10,0);translate(20,0);translate(30,0)",
+        key_times="0;0.5;0.95",
+        calc_mode="discrete",
+        dur=4,
+    )
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(20, 0)"
+    box = bake_tree(doc, 3.9)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(30, 0)"
+
+
+def test_smil_timing_validation_happens_at_add_time() -> None:
+    doc, _rect = _doc_with_rect()
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0;0.5",
+            calc_mode="linear",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0.1;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1;0.5",
+            key_times="0;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animateMotion",
+            path="M 0 0 L 10 0",
+            key_points="0;1",
+            key_times="0;0.5;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_points="0;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0;0.5;1",
+            calc_mode="spline",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animateMotion",
+            path="M 0 0 L 10 0",
+            key_points="0;0.5;1",
+            key_times="0;0.8;0.5;1",
+            dur=1,
+        )
 
 
 def test_dash_auto_measures_and_animates() -> None:

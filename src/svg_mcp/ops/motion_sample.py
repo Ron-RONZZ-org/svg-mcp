@@ -18,7 +18,13 @@ from inkex import BaseElement
 
 from ..model.document import Document
 from ..model.errors import MotionError
-from ..model.motion import MOTION_STAMP_ATTR, SMIL_MARKER_ATTR, Keyframe, Track
+from ..model.motion import (
+    MOTION_STAMP_ATTR,
+    SMIL_MARKER_ATTR,
+    Keyframe,
+    Track,
+    parse_smil_numbers,
+)
 from .paths import path_point
 
 # ---------------------------------------------------------------------------
@@ -480,19 +486,121 @@ def _apply_css(element: BaseElement, track: Track, progress: float, notes: list[
         _apply_value(element, prop, value, track, notes)
 
 
-def _smil_values(track: Track, progress: float) -> str:
-    """One interpolated value from a SMIL ``from``/``to`` pair or ``values`` list."""
+def _smil_timing(spec: dict[str, str], key: str, notes: list[str]) -> list[float] | None:
+    """Parse a SMIL timing list, noting malformed values instead of crashing a frame."""
+    raw = spec.get(key)
+    if not raw:
+        return None
+    try:
+        return parse_smil_numbers(raw, key)
+    except MotionError as exc:
+        notes.append(f"frame: ignored {key}: {exc}")
+        return None
+
+
+def _smil_position(
+    count: int,
+    progress: float,
+    key_times: list[float] | None,
+    *,
+    discrete: bool,
+) -> tuple[int, float]:
+    """Index into ``count`` stops and the local fraction for ``progress``.
+
+    ``key_times`` (when its length matches ``count``) maps time to stop position; discrete
+    holds the stop chosen at the latest key time. Otherwise stops are evenly spaced.
+    """
+    t = max(0.0, min(1.0, progress))
+    times = key_times if key_times is not None and len(key_times) == count else None
+    if discrete:
+        if times is not None:
+            chosen = 0
+            for index, moment in enumerate(times):
+                if moment <= t + 1e-12:
+                    chosen = index
+                else:
+                    break
+            return chosen, 0.0
+        return min(count - 1, max(0, int(math.floor(t * count)))), 0.0
+    if times is not None:
+        if t <= times[0]:
+            return 0, 0.0
+        if t >= times[-1]:
+            return count - 1, 0.0
+        for index in range(count - 1):
+            start, end = times[index], times[index + 1]
+            if start <= t <= end:
+                span = end - start
+                return index, (t - start) / span if span > 0 else 1.0
+    if count <= 1:
+        return 0, 0.0
+    position = t * (count - 1)
+    index = min(count - 2, int(math.floor(position)))
+    return index, position - index
+
+
+def _smil_stops(track: Track, transform_type: str | None = None) -> list[str]:
+    """The stop list of a SMIL track: ``values`` split on ``;`` or the from/to pair."""
     spec = track.smil
     values = spec.get("values")
-    stops = values.split(";") if values else [spec.get("from", ""), spec.get("to", "")]
+    if values:
+        stops = [part.strip() for part in values.split(";")]
+    elif transform_type is not None:
+        stops = [
+            f"{transform_type}({spec.get('from', '')})",
+            f"{transform_type}({spec.get('to', '')})",
+        ]
+    else:
+        stops = [spec.get("from", ""), spec.get("to", "")]
+    return stops
+
+
+def _smil_values(track: Track, progress: float, notes: list[str]) -> str:
+    """One value from a SMIL ``from``/``to`` pair or ``values`` list."""
+    stops = _smil_stops(track)
     if len(stops) == 1:
         return stops[0]
-    position = max(0, min(len(stops) - 1, progress * (len(stops) - 1)))
-    index = math.floor(position)
+    calc_mode = (track.smil.get("calc_mode") or "linear").lower()
+    key_times = None if calc_mode == "paced" else _smil_timing(track.smil, "key_times", notes)
+    if calc_mode == "discrete":
+        index, _ = _smil_position(len(stops), progress, key_times, discrete=True)
+        return stops[index]
+    index, local = _smil_position(len(stops), progress, key_times, discrete=False)
     if index >= len(stops) - 1:
         return stops[-1]
-    local = position - index
     return lerp_value(stops[index], stops[index + 1], local)
+
+
+def _motion_fraction(track: Track, progress: float, notes: list[str]) -> float:
+    """Path progress along an ``animateMotion`` path, honouring keyTimes/keyPoints/calcMode."""
+    spec = track.smil
+    calc_mode = (spec.get("calc_mode") or "paced").lower()
+    if calc_mode == "paced":
+        return max(0.0, min(1.0, progress))
+    key_times = _smil_timing(spec, "key_times", notes)
+    key_points = _smil_timing(spec, "key_points", notes)
+    if key_points is None:
+        if key_times is None:
+            return max(0.0, min(1.0, progress))
+        count = len(key_times)
+        key_points = [index / (count - 1) for index in range(count)]
+    elif key_times is None:
+        count = len(key_points)
+        key_times = [index / (count - 1) for index in range(count)]
+    elif len(key_times) != len(key_points):
+        notes.append(
+            f"frame: {track.name} has {len(key_times)} key_times and "
+            f"{len(key_points)} key_points; using even timing"
+        )
+        count = len(key_points)
+        key_times = [index / (count - 1) for index in range(count)]
+    if calc_mode == "discrete":
+        index, _ = _smil_position(len(key_points), progress, key_times, discrete=True)
+        return key_points[index]
+    index, local = _smil_position(len(key_points), progress, key_times, discrete=False)
+    if index >= len(key_points) - 1:
+        return key_points[-1]
+    return _lerp(key_points[index], key_points[index + 1], local)
 
 
 def _apply_smil(element: BaseElement, track: Track, progress: float, notes: list[str]) -> None:
@@ -502,15 +610,7 @@ def _apply_smil(element: BaseElement, track: Track, progress: float, notes: list
         if not path:
             notes.append(f"frame: {track.name} is an animateMotion with no path")
             return
-        fraction = progress
-        key_points = track.smil.get("key_points")
-        if key_points:
-            fractions = [float(part) for part in key_points.replace(",", " ").split()]
-            if len(fractions) >= 2:
-                position = max(0.0, min(1.0, progress)) * (len(fractions) - 1)
-                index = min(len(fractions) - 2, math.floor(position))
-                local = position - index
-                fraction = _lerp(fractions[index], fractions[index + 1], local)
+        fraction = _motion_fraction(track, progress, notes)
         x, y, angle = path_point(path, fraction)
         existing = _attr(element, "transform") or ""
         motion = f"translate({_compact(x)}, {_compact(y)})"
@@ -522,23 +622,23 @@ def _apply_smil(element: BaseElement, track: Track, progress: float, notes: list
         return
     if kind == "animateTransform":
         transform_type = track.smil.get("type", "translate")
-        raw_values = track.smil.get("values")
-        if raw_values:
-            transform_stops = raw_values.split(";")
-        else:
-            transform_stops = [
-                f"{transform_type}({track.smil.get('from', '')})",
-                f"{transform_type}({track.smil.get('to', '')})",
-            ]
-        if len(transform_stops) == 1:
-            _apply_transform(element, transform_stops[0], track, notes)
+        stops = _smil_stops(track, transform_type)
+        if len(stops) == 1:
+            _apply_transform(element, stops[0], track, notes)
             return
-        position = max(0.0, min(1.0, progress)) * (len(transform_stops) - 1)
-        index = min(len(transform_stops) - 2, math.floor(position))
-        local = position - index
+        calc_mode = (track.smil.get("calc_mode") or "linear").lower()
+        key_times = None if calc_mode == "paced" else _smil_timing(track.smil, "key_times", notes)
+        if calc_mode == "discrete":
+            index, _ = _smil_position(len(stops), progress, key_times, discrete=True)
+            _apply_transform(element, stops[index], track, notes)
+            return
+        index, local = _smil_position(len(stops), progress, key_times, discrete=False)
+        if index >= len(stops) - 1:
+            _apply_transform(element, stops[-1], track, notes)
+            return
         _apply_transform(
             element,
-            lerp_value(transform_stops[index], transform_stops[index + 1], local),
+            lerp_value(stops[index], stops[index + 1], local),
             track,
             notes,
         )
@@ -553,7 +653,7 @@ def _apply_smil(element: BaseElement, track: Track, progress: float, notes: list
             "the element shows its base path"
         )
         return
-    element.style[attribute] = _smil_values(track, progress)
+    element.style[attribute] = _smil_values(track, progress, notes)
 
 
 def _strip_materialized(root: Any) -> None:
