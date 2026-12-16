@@ -22,6 +22,7 @@ def add_math(
     size: float | None = None,
     color: str | None = None,
     name: str | None = None,
+    parent: str | None = None,
 ) -> NodeRef:
     """Typeset ``tex`` and add it at the baseline ``(x, y)`` as one path node.
 
@@ -42,6 +43,7 @@ def add_math(
     ref = add_path(
         doc,
         d=rendered.d,
+        parent=parent,
         name=name,
         style=style,
         transform=f"translate({x} {y})",

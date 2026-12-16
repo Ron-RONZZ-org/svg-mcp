@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import lxml.etree as etree
 import tinycss2
 
+from ..theme.tokens import bare_tokens_allowed, resolve_token_value
 from .errors import MotionError
 
 if TYPE_CHECKING:
@@ -90,6 +91,27 @@ def parse_duration(value: str | float | int) -> float:
 def kebab(prop: str) -> str:
     """``strokeDashoffset`` → ``stroke-dashoffset`` (idempotent for CSS spellings)."""
     return re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(), prop.strip())
+
+
+def parse_smil_numbers(value: str, field: str) -> list[float]:
+    """Parse a semicolon-separated SMIL timing list (``keyTimes`` / ``keyPoints``).
+
+    SMIL separates items with ``;``; commas and whitespace are accepted too so a value
+    written either way round-trips. Each number must be in [0, 1] and the list must be
+    non-decreasing; anything else is a :class:`MotionError` naming the field.
+    """
+    parts = [part for part in re.split(r"[;,\s]+", str(value).strip()) if part]
+    if len(parts) < 2:
+        raise MotionError(f"{field} must contain at least two numbers, got {value!r}")
+    try:
+        numbers = [float(part) for part in parts]
+    except ValueError:
+        raise MotionError(f"{field} must contain only numbers, got {value!r}") from None
+    if any(number < 0.0 or number > 1.0 for number in numbers):
+        raise MotionError(f"{field} values must be between 0 and 1, got {value!r}")
+    if any(later < earlier for earlier, later in zip(numbers, numbers[1:], strict=False)):
+        raise MotionError(f"{field} must be non-decreasing, got {value!r}")
+    return numbers
 
 
 def css_ident(text: str, *, fallback: str = "anim") -> str:
@@ -190,6 +212,47 @@ class Track:
         return self.smil.get("kind") == "animateTransform" or (
             self.smil.get("kind") == "animateMotion"
         )
+
+    def resolved(self, tokens: Mapping[str, str]) -> Track:
+        """A copy with theme tokens substituted in keyframe/SMIL values (registry stays intact)."""
+        if not tokens:
+            return self
+        if self.kind == "css":
+            frames = tuple(
+                Keyframe(
+                    frame.offset,
+                    {
+                        key: resolve_token_value(
+                            value,
+                            tokens,
+                            field=f"{self.name}.{key}",
+                            allow_bare=bare_tokens_allowed(key),
+                        )
+                        for key, value in frame.properties.items()
+                    },
+                )
+                for frame in self.keyframes
+            )
+            return replace(self, keyframes=frames)
+        spec = dict(self.smil)
+        attribute = spec.get("attribute_name", "")
+        allow_bare = bare_tokens_allowed(attribute) if attribute else True
+        for key in ("from", "to"):
+            if key in spec:
+                spec[key] = resolve_token_value(
+                    spec[key],
+                    tokens,
+                    field=f"{self.name}.{key}",
+                    allow_bare=allow_bare,
+                )
+        if "values" in spec:
+            spec["values"] = ";".join(
+                resolve_token_value(
+                    part, tokens, field=f"{self.name}.values", allow_bare=allow_bare
+                )
+                for part in spec["values"].split(";")
+            )
+        return replace(self, smil=spec)
 
     # -- (de)serialisation ------------------------------------------------
 
@@ -325,17 +388,18 @@ class MotionRegistry:
 
     # -- emission ---------------------------------------------------------
 
-    def css(self) -> str:
+    def css(self, tokens: Mapping[str, str] | None = None) -> str:
         """The full ``@keyframes`` block (empty when there are no CSS tracks)."""
         blocks: list[str] = []
         for track in self.tracks.values():
             if track.kind != "css":
                 continue
+            source = track.resolved(tokens) if tokens else track
             stops = " ".join(
                 f"{_num(frame.offset * 100)}%{{"
                 + ";".join(f"{kebab(k)}:{_sanitize(v)}" for k, v in frame.properties.items())
                 + "}"
-                for frame in track.keyframes
+                for frame in source.keyframes
             )
             blocks.append(f"@keyframes {track.name}{{{stops}}}")
         return "\n".join(blocks)

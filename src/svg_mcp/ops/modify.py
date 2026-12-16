@@ -30,9 +30,24 @@ def set_name(doc: Document, target: str, name: str) -> NodeRef:
     return _ref(element)
 
 
+def _prune_motion_tracks(doc: Document, elements: list[object]) -> None:
+    """Drop tracks whose target is one of the elements or any of its descendants."""
+    doomed: set[str] = set()
+    for element in elements:
+        for node in element.iter():  # type: ignore[attr-defined]
+            node_id = node.get("id")
+            if node_id:
+                doomed.add(str(node_id))
+    if not doomed or not doc.motion.tracks:
+        return
+    for name in [name for name, track in doc.motion.tracks.items() if track.target in doomed]:
+        del doc.motion.tracks[name]
+
+
 def delete_node(doc: Document, target: str) -> str:
     element = doc.resolve(target)
     node_id = str(element.get_id())
+    _prune_motion_tracks(doc, [element])
     element.delete()
     return node_id
 
@@ -44,6 +59,7 @@ def delete_nodes(doc: Document, targets: list[str]) -> list[str]:
     call (nothing is removed) rather than leaving a half-applied delete.
     """
     elements = [doc.resolve(t) for t in targets]
+    _prune_motion_tracks(doc, list(elements))
     deleted: list[str] = []
     for element in elements:
         deleted.append(str(element.get_id()))
@@ -240,19 +256,25 @@ def lower_node(doc: Document, target: str) -> NodeRef:
 def duplicate(
     doc: Document, target: str, into: str | None = None, style: Style | None = None
 ) -> NodeRef:
-    """Duplicate a node (fresh id, name suffixed ``-copy``); optionally move it and restyle it.
+    """Duplicate a node (fresh id, uniquely suffixed name); optionally move it and restyle it.
 
-    The copy's friendly name gets a ``-copy`` suffix so it doesn't collide with the original
-    under name-based resolution. The deep copy preserves geometry, parametric specs (so a copied
-    squircle/star/… stays editable), and transform. Pass ``style`` to REPLACE the copy's top-level
-    style in the same call (handy for cloning a shape in a different color); paint shorthands
-    (``@name``) and ``url(#id)`` refs are resolved. Omit ``style`` to keep the original's style.
+    The copy's friendly name gets a ``-copy`` suffix (``-copy-2``, ``-copy-3``, … if that is
+    already taken) so it doesn't collide under name-based resolution. The deep copy preserves
+    geometry, parametric specs (so a copied squircle/star/… stays editable), and transform. Pass
+    ``style`` to REPLACE the copy's top-level style in the same call (handy for cloning a shape
+    in a different color); paint shorthands (``@name``) and ``url(#id)`` refs are resolved. Omit
+    ``style`` to keep the original's style.
     """
     element = doc.resolve(target)
     copy = element.duplicate()
     label = getattr(copy, "label", None)
     if label:
-        copy.label = f"{label}-copy"
+        candidate = f"{label}-copy"
+        suffix = 2
+        while doc.name_warning(candidate) is not None:
+            candidate = f"{label}-copy-{suffix}"
+            suffix += 1
+        copy.label = candidate
     if into is not None:
         doc.resolve_parent(into).add(copy)
     if style is not None:

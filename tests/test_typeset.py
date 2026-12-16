@@ -149,6 +149,16 @@ def test_duplicate_adds_suffix() -> None:
     assert copy.id != doc.resolve("box").get_id()
 
 
+def test_duplicate_suffix_does_not_collide() -> None:
+    _, doc = DocumentStore().create(100, 100)
+    ops.add_rect(doc, x=0, y=0, width=10, height=10, name="box")
+    first = ops.duplicate(doc, "box")
+    second = ops.duplicate(doc, "box")
+    assert first.name == "box-copy"
+    assert second.name == "box-copy-2"
+    assert first.warning is None and second.warning is None
+
+
 def test_font_size_is_always_a_valid_css_length() -> None:
     """A bare number must gain its unit: ``font-size: 50`` is invalid CSS and is DROPPED by
     strict renderers (Firefox), silently falling back to the stylesheet's size."""

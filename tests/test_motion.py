@@ -20,6 +20,7 @@ from svg_mcp.ops.motion import (
 from svg_mcp.ops.motion_sample import (
     all_infinite,
     bake,
+    bake_tree,
     frame_times,
     lerp_value,
     progress_at,
@@ -159,10 +160,21 @@ def test_lerp_value_kinds() -> None:
     assert lerp_value("none", "block", 0.6) == "block"
 
 
+def test_negative_numbers_keep_their_sign() -> None:
+    assert lerp_value("0", "-10", 0.5) == "-5"
+    assert lerp_value("0px", "-10px", 0.5) == "-5px"
+    assert lerp_value("translate(0px, 0px)", "translate(-110px, 138px)", 0.5) == (
+        "translate(-55, 69)"
+    )
+    assert to_svg_transform("translate(-55px, 69px)") == "translate(-55, 69)"
+
+
 def test_to_svg_transform_axis_shorthands() -> None:
     assert to_svg_transform("translateX(10px)") == "translate(10, 0)"
     assert to_svg_transform("scaleY(2)") == "scale(1, 2)"
+    assert to_svg_transform("translateX(-10px)") == "translate(-10, 0)"
     assert to_svg_transform("rotate(45deg)") == "rotate(45)"
+    assert to_svg_transform("rotate(-45deg)") == "rotate(-45)"
     assert to_svg_transform("matrix(1,0,0,1,0,0)") == "matrix(1, 0, 0, 1, 0, 0)"
     assert to_svg_transform("rotateZ(1)") is None
 
@@ -264,6 +276,192 @@ def test_smil_motion_path_is_sampled() -> None:
     )
     svg, _notes = bake(doc, 2.0)
     assert 'transform="translate(200, 50)"' in svg
+
+
+def test_smil_motion_key_points_and_key_times_are_sampled() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="linear",
+        key_points="0;0.5;1",
+        key_times="0;0.25;1",
+        dur=4,
+    )
+    box = bake_tree(doc, 0.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(35, 0)"
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(60, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(85, 0)"
+
+
+def test_smil_motion_discrete_steps_use_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="discrete",
+        key_points="0;0.2;1",
+        key_times="0;0.5;0.95",
+        dur=4,
+    )
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(30, 0)"
+    box = bake_tree(doc, 3.9)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(110, 0)"
+
+
+def test_smil_motion_key_times_without_key_points() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateMotion",
+        path="M 10 0 L 110 0",
+        calc_mode="discrete",
+        key_times="0;0.5;1",
+        dur=4,
+    )
+    box = bake_tree(doc, 0.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(60, 0)"
+
+
+def test_smil_animate_discrete_and_linear_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animate",
+        attribute_name="opacity",
+        values="0.2;1;0.5",
+        key_times="0;0.25;1",
+        calc_mode="linear",
+        dur=4,
+    )
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.75"
+    doc2, _rect2 = _doc_with_rect()
+    add_smil_animation(
+        doc2,
+        target="box",
+        kind="animate",
+        attribute_name="opacity",
+        values="0.2;1;0.5",
+        key_times="0;0.5;0.95",
+        calc_mode="discrete",
+        dur=4,
+    )
+    box = bake_tree(doc2, 1.0)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.2"
+    box = bake_tree(doc2, 2.5)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "1"
+    box = bake_tree(doc2, 3.9)[0].getElementById("box")
+    assert box is not None and box.style["opacity"] == "0.5"
+
+
+def test_smil_animate_transform_discrete_and_key_times() -> None:
+    doc, _rect = _doc_with_rect()
+    add_smil_animation(
+        doc,
+        target="box",
+        kind="animateTransform",
+        type="translate",
+        values="translate(10,0);translate(20,0);translate(30,0)",
+        key_times="0;0.5;0.95",
+        calc_mode="discrete",
+        dur=4,
+    )
+    box = bake_tree(doc, 1.0)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(10, 0)"
+    box = bake_tree(doc, 2.5)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(20, 0)"
+    box = bake_tree(doc, 3.9)[0].getElementById("box")
+    assert box is not None and box.get("transform") == "translate(30, 0)"
+
+
+def test_smil_timing_validation_happens_at_add_time() -> None:
+    doc, _rect = _doc_with_rect()
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0;0.5",
+            calc_mode="linear",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0.1;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1;0.5",
+            key_times="0;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animateMotion",
+            path="M 0 0 L 10 0",
+            key_points="0;1",
+            key_times="0;0.5;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_points="0;1",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animate",
+            attribute_name="opacity",
+            values="0;1",
+            key_times="0;0.5;1",
+            calc_mode="spline",
+            dur=1,
+        )
+    with pytest.raises(MotionError):
+        add_smil_animation(
+            doc,
+            target="box",
+            kind="animateMotion",
+            path="M 0 0 L 10 0",
+            key_points="0;0.5;1",
+            key_times="0;0.8;0.5;1",
+            dur=1,
+        )
 
 
 def test_dash_auto_measures_and_animates() -> None:
@@ -433,6 +631,54 @@ def test_audit_accepts_a_closed_loop() -> None:
     report = audit_document(doc)
     codes = {finding["code"] for finding in report["warnings"]}
     assert "motion-loop-jump" not in codes
+
+
+def test_audit_tolerates_an_animated_group_at_zero_opacity() -> None:
+    doc = Document.create(300, 200)
+    group = doc.svg.add(inkex.Group())
+    group.set_id("panel")
+    group.label = "panel"
+    rect = group.add(inkex.Rectangle.new(20, 20, 60, 40))
+    rect.set_id("panel-box")
+    add_animation(
+        doc,
+        targets="panel",
+        keyframes=[
+            {"offset": 0, "properties": {"opacity": "1"}},
+            {"offset": 0.5, "properties": {"opacity": "0"}},
+            {"offset": 1, "properties": {"opacity": "1"}},
+        ],
+        duration=2.0,
+        easing="linear",
+        iterations="infinite",
+    )
+    # At t = 1.0s the opacity-0 group has no bounding box in inkex.
+    report = audit_document(doc)
+    assert report["ok"] is True
+    assert not any(f["code"] == "motion-off-canvas" for f in report["warnings"])
+
+
+def test_delete_prunes_motion_tracks_on_the_node_and_its_descendants() -> None:
+    from svg_mcp.ops.modify import delete_node, delete_nodes
+
+    doc = Document.create(300, 200)
+    group = doc.svg.add(inkex.Group())
+    group.set_id("panel")
+    group.label = "panel"
+    child = group.add(inkex.Rectangle.new(20, 20, 60, 40))
+    child.set_id("panel-box")
+    child.label = "panel-box"
+    add_animation(doc, targets="panel", keyframes=_fade(), duration=1.0)
+    add_smil_animation(doc, target="panel-box", kind="animateMotion", path="M 0 0 L 10 0", dur=1)
+    delete_node(doc, "panel")
+    assert doc.motion.tracks == {}
+
+    other = doc.svg.add(inkex.Rectangle.new(0, 0, 10, 10))
+    other.set_id("other")
+    other.label = "other"
+    add_animation(doc, targets="other", keyframes=_fade(), duration=1.0)
+    delete_nodes(doc, ["other"])
+    assert doc.motion.tracks == {}
 
 
 def test_audit_reports_unsampled_path_morph() -> None:

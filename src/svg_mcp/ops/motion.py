@@ -22,6 +22,7 @@ from ..model.motion import (
     materialize,
     normalise_offset,
     parse_duration,
+    parse_smil_numbers,
 )
 
 OriginInput = Literal["center"] | list[float] | tuple[float, float] | None
@@ -201,6 +202,39 @@ def add_smil_animation(
         raise MotionError("animate needs an 'attribute_name'")
     if from_value is None and to_value is None and not values and kind != "animateMotion":
         raise MotionError("a SMIL animation needs from/to or values")
+    effective_calc = (calc_mode or ("paced" if kind == "animateMotion" else "linear")).lower()
+    if effective_calc not in ("linear", "discrete", "paced"):
+        raise MotionError(
+            f"calc_mode {calc_mode!r} is not supported; use linear, discrete or paced"
+        )
+    key_times_values = parse_smil_numbers(key_times, "key_times") if key_times else None
+    if key_times_values is not None:
+        if abs(key_times_values[0]) > 1e-9:
+            raise MotionError(f"key_times must start at 0, got {key_times!r}")
+        if effective_calc != "discrete" and abs(key_times_values[-1] - 1.0) > 1e-9:
+            raise MotionError(
+                f"key_times must end at 1 for {effective_calc} timing, got {key_times!r}"
+            )
+    key_points_values = parse_smil_numbers(key_points, "key_points") if key_points else None
+    if key_points_values is not None and kind != "animateMotion":
+        raise MotionError("key_points is only supported for animateMotion in this server")
+    if kind == "animateMotion":
+        if (
+            key_points_values is not None
+            and key_times_values is not None
+            and len(key_points_values) != len(key_times_values)
+        ):
+            raise MotionError(
+                "key_points and key_times must have the same number of values, "
+                f"got {len(key_points_values)} and {len(key_times_values)}"
+            )
+    elif effective_calc != "paced" and key_times_values is not None:
+        stop_count = len(values.split(";")) if values else 2
+        if len(key_times_values) != stop_count:
+            raise MotionError(
+                f"key_times has {len(key_times_values)} values but the animation has "
+                f"{stop_count} stops; they must match"
+            )
     seconds = parse_duration(dur if dur is not None else 1)
 
     delay = 0.0

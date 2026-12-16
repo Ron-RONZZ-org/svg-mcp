@@ -359,6 +359,17 @@ def resolve_vars(
     return tuple(resolved)
 
 
+def resolve_var_value(value: str, tokens: Mapping[str, str], *, field: str = "value") -> str:
+    """Resolve ``var(--token)`` references in one declaration value.
+
+    Theme tokens are already resolved to literals by the loader, so one pass cannot leave a
+    nested var() behind; a reference to an unknown token with no fallback is a ThemeError.
+    """
+    return _resolve_value(
+        value, tokens, origin="<document>", prop=field, selector="inline", seen=()
+    )
+
+
 def _resolve_value(
     value: str,
     tokens: Mapping[str, str],

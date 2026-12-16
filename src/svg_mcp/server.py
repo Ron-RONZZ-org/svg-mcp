@@ -7180,6 +7180,7 @@ def add_math(
     y: float,
     size: float | None = None,
     color: str | None = None,
+    parent: str | None = None,
     name: str | None = None,
 ) -> dict[str, str | None | list[str]]:
     """Typeset a formula and add it at the baseline ``(x, y)`` as a path-only node.
@@ -7196,13 +7197,14 @@ def add_math(
         y: Baseline y in user units.
         size: Font size in user units; defaults from the serving theme's canvas-relative scale.
         color: Fill colour (hex); defaults from the serving theme's ``--ink`` (dark-variant aware).
+        parent: Group/layer id (or name) to nest under; coordinates are in the parent's frame.
         name: Friendly label.
 
     Returns:
         The new path node's {id, tag, name}, plus `auto_styles`.
     """
     doc = _doc(document_id)
-    ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, name=name)
+    ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, name=name, parent=parent)
     return _placed(doc, ref)
 
 
