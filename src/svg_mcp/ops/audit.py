@@ -158,19 +158,23 @@ def _world_rect(element: object) -> Rect | None:
     """
     try:
         box = element.bounding_box()  # type: ignore[attr-defined]
+        if box is None:
+            # inkex returns None for an element with no visible geometry, e.g. a group
+            # whose children are hidden (an opacity-0 frame of an animation).
+            return None
         parent = element.getparent()  # type: ignore[attr-defined]
         ctm = parent.composed_transform() if parent is not None else inkex.Transform()
+        corners = [
+            (box.left, box.top),
+            (box.right, box.top),
+            (box.left, box.bottom),
+            (box.right, box.bottom),
+        ]
+        points = [ctm.apply_to_point(corner) for corner in corners]
+        xs = [float(point[0]) for point in points]
+        ys = [float(point[1]) for point in points]
     except Exception:
         return None
-    corners = [
-        (box.left, box.top),
-        (box.right, box.top),
-        (box.left, box.bottom),
-        (box.right, box.bottom),
-    ]
-    points = [ctm.apply_to_point(corner) for corner in corners]
-    xs = [float(point[0]) for point in points]
-    ys = [float(point[1]) for point in points]
     if not xs:
         return None
     return (min(xs), min(ys), max(xs), max(ys))

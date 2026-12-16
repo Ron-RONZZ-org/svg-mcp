@@ -446,6 +446,31 @@ def test_audit_accepts_a_closed_loop() -> None:
     assert "motion-loop-jump" not in codes
 
 
+def test_audit_tolerates_an_animated_group_at_zero_opacity() -> None:
+    doc = Document.create(300, 200)
+    group = doc.svg.add(inkex.Group())
+    group.set_id("panel")
+    group.label = "panel"
+    rect = group.add(inkex.Rectangle.new(20, 20, 60, 40))
+    rect.set_id("panel-box")
+    add_animation(
+        doc,
+        targets="panel",
+        keyframes=[
+            {"offset": 0, "properties": {"opacity": "1"}},
+            {"offset": 0.5, "properties": {"opacity": "0"}},
+            {"offset": 1, "properties": {"opacity": "1"}},
+        ],
+        duration=2.0,
+        easing="linear",
+        iterations="infinite",
+    )
+    # At t = 1.0s the opacity-0 group has no bounding box in inkex.
+    report = audit_document(doc)
+    assert report["ok"] is True
+    assert not any(f["code"] == "motion-off-canvas" for f in report["warnings"])
+
+
 def test_audit_reports_unsampled_path_morph() -> None:
     doc = Document.create(200, 200)
     path = doc.svg.add(inkex.PathElement(d="M 0 0 L 10 10"))
