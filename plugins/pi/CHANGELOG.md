@@ -7,6 +7,20 @@ released together under one version. The format follows
 
 ## [Unreleased] — ronzz illustration pass
 
+### Fixed
+- `add_animation` now writes the transform anchor into the emitted CSS: every keyframe stop of a
+  CSS track whose transform uses `rotate`/`scale`/`skew` gains `transform-box:view-box` and
+  `transform-origin:<x>px <y>px` resolved from the track's `transform_origin` (a `"center"` origin
+  is resolved from the live node exactly as the frame sampler's `origin_of` does). Previously the
+  origin lived only in the track metadata, so the filmstrip baked the right frames while a browser
+  scaled bars from the canvas origin and rotated needles around the canvas corner. An origin
+  written in a keyframe stop is kept as the author's override.
+- `audit_document` gains `motion-css-origin` (error): it parses the emitted `@keyframes` text and
+  flags a rotate/scale/skew track whose stops (and node style) name no `transform-origin`.
+- `motion-loop-jump` now compares sampled transforms semantically (rotation angles modulo a full
+  turn), so a continuous spin `rotate(0deg)` → `rotate(360deg)` is no longer reported as a jump
+  that should have used `direction="alternate"`.
+
 ### Added
 - The bundled `house` theme gains a `dark` token variant (`#0f2230` ground, light ink/stroke),
   so `load_theme(name="house", variant="dark")` inverts the whole figure without per-element
