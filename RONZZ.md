@@ -43,7 +43,8 @@ fork adds:
   document emits the `@keyframes` block, the inline binding and the SMIL children, and bakes a
   frozen frame for preview (resvg runs no animation) — a port of `arikusi/nakkas` (the former
   `anim-mcp` service), including a `data-svgmcp-motion` stamp for export/import round-trips.
-  Design: [`docs/motion.md`](docs/motion.md).
+  CSS transform tracks emit their resolved `transform-origin`/`transform-box` into every
+  keyframe stop (the audit's `motion-css-origin` guards it). Design: [`docs/motion.md`](docs/motion.md).
 
 ## Upstream
 

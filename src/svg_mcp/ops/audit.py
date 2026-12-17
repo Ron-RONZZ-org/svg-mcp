@@ -12,12 +12,14 @@ import re
 from dataclasses import dataclass
 
 import inkex
+import tinycss2
 
 from ..model.document import GROUND_ATTR, Document
+from ..model.motion import needs_css_origin
 from ..query import get_bbox
 from ..typeset import measure_text, parse_font_size
 from ..validate import validate_svg_text
-from .motion_sample import bake_tree, frame_times, sample_properties
+from .motion_sample import bake_tree, frame_times, parse_transform, sample_properties
 
 Rect = tuple[float, float, float, float]
 
@@ -176,11 +178,78 @@ def _world_rect(element: object) -> Rect | None:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
+def _emitted_stops(css_text: str, name: str) -> list[dict[str, str]]:
+    """Each stop's declarations in the emitted ``@keyframes`` rule called ``name``."""
+    stops: list[dict[str, str]] = []
+    for rule in tinycss2.parse_stylesheet(css_text, skip_comments=True, skip_whitespace=True):
+        if rule.type != "at-rule" or rule.lower_at_keyword != "keyframes":
+            continue
+        ident = next((t.value for t in rule.prelude if t.type == "ident"), "")
+        if str(ident) != name or rule.content is None:
+            continue
+        for block in tinycss2.parse_rule_list(
+            rule.content, skip_comments=True, skip_whitespace=True
+        ):
+            if block.type != "qualified-rule":
+                continue
+            decls: dict[str, str] = {}
+            for decl in tinycss2.parse_declaration_list(
+                block.content, skip_comments=True, skip_whitespace=True
+            ):
+                if decl.type == "declaration":
+                    decls[str(decl.lower_name)] = tinycss2.serialize(decl.value).strip()
+            stops.append(decls)
+    return stops
+
+
+def _transform_equivalent(a: str, b: str) -> bool:
+    """True when two transform strings agree, treating rotation angles modulo a full turn.
+
+    A loop from ``rotate(0deg)`` to ``rotate(360deg)`` is closed — the string compare that used
+    to drive ``motion-loop-jump`` flagged it and pushed authors into ``direction="alternate"``
+    on a spin, which reads as a wind-up/unwind bounce.
+    """
+    if a == b:
+        return True
+    first, second = parse_transform(a), parse_transform(b)
+    if first is None or second is None or len(first) != len(second):
+        return False
+    for (name_a, args_a), (name_b, args_b) in zip(first, second, strict=True):
+        if name_a != name_b or len(args_a) != len(args_b):
+            return False
+        if name_a.startswith("rotate") and args_a:
+            turn_a, turn_b = args_a[0] % 360.0, args_b[0] % 360.0
+            gap = abs(turn_a - turn_b)
+            if min(gap, 360.0 - gap) > 1e-6:
+                return False
+            rest_a, rest_b = args_a[1:], args_b[1:]
+        else:
+            rest_a, rest_b = args_a, args_b
+        if any(abs(x - y) > 1e-6 for x, y in zip(rest_a, rest_b, strict=True)):
+            return False
+    return True
+
+
+def _closed_loop(first: dict[str, str], last: dict[str, str]) -> bool:
+    """True when a looping track's endpoints are the same state (transforms modulo turns)."""
+    for key in set(first) | set(last):
+        a, b = first.get(key), last.get(key)
+        if a == b:
+            continue
+        if key == "transform" and a is not None and b is not None and _transform_equivalent(a, b):
+            continue
+        return False
+    return True
+
+
 def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Finding]) -> int:
     """Motion checks: dangling tracks, jumping loops, travelling labels, off-canvas frames.
 
     Read from the registry, not from the stylesheet: the audit's style reader resolves inline
     style only, and a track's binding is materialised there but its intent is in the registry.
+    The one exception is ``motion-css-origin``: it parses the *emitted* ``@keyframes`` text so a
+    missing ``transform-origin`` (which the filmstrip cannot see — it bakes from the metadata
+    origin) is caught before export.
     """
     tracks = list(doc.motion.tracks.values())
     if not tracks:
@@ -195,6 +264,7 @@ def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Findin
         )
     existing = {str(element.get_id()) for element in doc.svg.iter() if element.get_id()}
     canvas = _viewbox(doc)
+    css_text = doc.motion_css()
 
     for track in tracks:
         if track.target not in existing:
@@ -246,13 +316,27 @@ def _motion_findings(doc: Document, errors: list[Finding], warnings: list[Findin
         if track.kind == "css" and track.loops and track.direction in ("normal", "reverse"):
             first = sample_properties(track, 0.0)
             last = sample_properties(track, 1.0)
-            if any(first.get(key) != last.get(key) for key in set(first) | set(last)):
+            if not _closed_loop(first, last):
                 warnings.append(
                     Finding(
                         "motion-loop-jump",
                         track.target,
                         f"{track.name!r} loops but its first and last keyframes differ, so the "
-                        "loop jumps; use direction='alternate' or make the ends match",
+                        "loop jumps; use direction='alternate' or make the ends match (a full "
+                        "turn, 360 degrees, already equals its start)",
+                    )
+                )
+        if track.kind == "css" and needs_css_origin(track) and not style.get("transform-origin"):
+            stops = _emitted_stops(css_text, track.name)
+            if not stops or any("transform-origin" not in decls for decls in stops):
+                errors.append(
+                    Finding(
+                        "motion-css-origin",
+                        track.target,
+                        f"{track.name!r} rotates or scales in CSS but its @keyframes (and the "
+                        "node style) name no transform-origin: a browser would use the canvas "
+                        "origin (0, 0). Set transform_origin on the track so the emitter writes "
+                        "transform-box/transform-origin into every stop",
                     )
                 )
         if track.kind == "css" and tag == "rect" and track.origin == "center":

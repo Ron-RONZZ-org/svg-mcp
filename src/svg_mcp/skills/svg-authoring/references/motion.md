@@ -36,7 +36,11 @@ add_animation(
 - `properties` are CSS declarations in camelCase or kebab-case. Values may name theme tokens
   where a colour is expected (`fill: "series-2"`).
 - `transform_origin` matters for **rotate and scale** (the default is the node's bounding-box
-  centre); a translate is origin-independent.
+  centre); a translate is origin-independent. The emitter writes the anchor into **every**
+  keyframe stop (`transform-box:view-box;transform-origin:<x>px <y>px`; `"center"` is resolved
+  from the live node exactly as the sampler resolves it), so a browser scales a bar from its
+  baseline and turns a dial about its centre. Do not hand-write `transform-origin` into the
+  keyframes unless you intend to override the track's origin.
 - `targets` takes one handle or a list; `stagger=0.12` offsets the list (a build-up in one
   call). A group animates as a whole.
 - Re-adding a name **replaces** that track, so iterate freely; `list_animations` shows what is
@@ -56,6 +60,11 @@ add_animation(
 Keep the piece to 4–8 s. A loop must close: the last frame has to equal the first. For a
 ping-pong, `direction="alternate"` closes automatically; for a one-way loop the first and last
 keyframes must match, and the audit warns when they do not (`motion-loop-jump`).
+
+A **continuous spin** (`rotate(0deg)` → `rotate(360deg)` under `direction="normal"`, `linear`)
+is closed: a full turn is the start state again, and the audit treats angles modulo 360°. Do not
+put `alternate` on a spin — it winds up then unwinds, which reads as a bounce. `alternate` is
+only for genuinely back-and-forth motion.
 
 ## Draw-on (`dash="auto"`)
 
@@ -99,6 +108,9 @@ shapes or animating a transform.
 - `motion-many` (note) — more than four concurrent tracks.
 - `motion-scale-origin` (warning) — a `<rect>` scale track uses the default centre origin;
   set `transform_origin` to the baseline (`scaleY`) or edge (`scaleX`) so bars stay on their axis.
+- `motion-css-origin` (error) — the emitted `@keyframes` (and the node style) name no
+  `transform-origin` for a rotate/scale/skew track, so a browser would use the canvas origin
+  `(0, 0)`. The filmstrip cannot see this (it bakes from the track metadata); audit catches it.
 
 ## Export and round-trip
 

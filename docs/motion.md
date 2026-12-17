@@ -175,6 +175,16 @@ transform excluded — exactly what `transform-origin` means). Text has no shape
 bbox, so its origin is the anchor point, with `measure_text` as the fallback; if
 neither is available the track is skipped for that frame and a note is emitted.
 
+**The emitted CSS carries the same origin.** `MotionRegistry.css(resolve_origin)`
+appends `transform-box:view-box` and `transform-origin:<x>px <y>px` to every stop
+of a CSS track whose transform uses rotate/scale/skew (`css_anchor_properties`,
+`model/motion.py`). `Document.motion_css()` supplies the resolver, so `"center"`
+is resolved through `origin_of` — the emitted stylesheet and the baked frame agree
+by construction. Without this a browser applies the SVG default origin `(0, 0)`:
+bars scaled from the top of the canvas, a dial needle swinging round the canvas
+corner — while the filmstrip, which bakes from the metadata origin, looked right.
+An explicit `transform-origin` in a keyframe stop is left untouched (it overrides).
+
 Frame times: `t_i = i·T/frames` when every track is infinite (so `t=T` is not
 duplicated), otherwise inclusive across `[0, T]`.
 
@@ -286,11 +296,12 @@ rules:
 |---|---|---|
 | `motion-dangling` | error | a track's target no longer exists |
 | `motion-static-transform` | warning | the target has a static `transform` **and** a transform track (CSS replaces it) |
-| `motion-loop-jump` | warning | a looping track whose sampled value at `T⁻` differs from `t = 0` |
+| `motion-loop-jump` | warning | a looping track whose sampled value at `T⁻` differs from `t = 0` (transforms compared semantically, rotation angles modulo 360°, so `0deg → 360deg` is closed) |
 | `motion-text-travel` | warning | a text node carries a translate track under a loop; labels do not move while they are read |
 | `motion-off-canvas` | warning | an element leaves the viewBox at any sampled time |
 | `motion-smil-unsampled` | note | a SMIL track animates `d` (path morphing), which no frame can show |
 | `motion-many` | note | more than four concurrent tracks |
+| `motion-css-origin` | error | a rotate/scale/skew CSS track whose emitted `@keyframes` (and node style) name no `transform-origin` — parsed from the emitted CSS text, not the registry |
 
 The `motion-smil-unsampled` finding is a standing property of the document, not a
 transient render message: it survives until the morph is replaced, so a limitation

@@ -502,3 +502,181 @@ def test_materialize_is_idempotent() -> None:
     svg = doc.to_svg()
     assert svg.count("@keyframes m-box") == 1
     assert svg.count("animation-name:m-box") == 1
+
+
+# ---------------------------------------------------------------------------
+# CSS transform origin (emitter ↔ sampler parity)
+# ---------------------------------------------------------------------------
+
+
+def test_css_keyframes_carry_explicit_origin() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(2)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(1)"}},
+        ],
+    )
+    svg = doc.to_svg()
+    assert svg.count("transform-box:view-box") == 2
+    assert svg.count("transform-origin:30px 40px") == 2
+
+
+def test_css_center_origin_resolves_to_box_centre() -> None:
+    from svg_mcp.ops.motion_sample import origin_of
+
+    doc, rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "rotate(0deg)"}},
+            {"offset": "to", "properties": {"transform": "rotate(360deg)"}},
+        ],
+    )
+    track = next(iter(doc.motion.tracks.values()))
+    origin = origin_of(rect, track)  # type: ignore[arg-type]
+    assert origin is not None
+    svg = doc.to_svg()
+    expected = f"transform-origin:{origin[0]:.4g}px {origin[1]:.4g}px"
+    assert svg.count(expected) == 2
+
+
+def test_explicit_keyframe_origin_is_not_overridden() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        transform_origin=[30, 40],
+        keyframes=[
+            {
+                "offset": "from",
+                "properties": {"transform": "scaleY(2)", "transform-origin": "5px 6px"},
+            },
+            {
+                "offset": "to",
+                "properties": {"transform": "scaleY(1)", "transform-origin": "5px 6px"},
+            },
+        ],
+    )
+    svg = doc.to_svg()
+    assert svg.count("transform-origin:5px 6px") == 2
+    assert "transform-origin:30px 40px" not in svg
+
+
+def test_translate_only_track_emits_no_origin() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        direction="alternate",
+        iterations="infinite",
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "translate(0, 0px)"}},
+            {"offset": "to", "properties": {"transform": "translate(0, 16px)"}},
+        ],
+    )
+    assert "transform-origin" not in doc.to_svg()
+
+
+def test_origin_emission_survives_round_trip() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        direction="alternate",
+        iterations="infinite",
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(2)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(1)"}},
+        ],
+    )
+    once = doc.to_svg()
+    twice = Document.from_svg(once).to_svg()
+    assert twice.count("transform-origin:30px 40px") == 2
+
+
+def test_audit_flags_transform_without_css_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(2)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(1)"}},
+        ],
+    )
+    # Simulate an emitter regression: the anchor is not written into the keyframes.
+    monkeypatch.setattr(
+        "svg_mcp.model.motion.css_anchor_properties", lambda *_args, **_kwargs: None
+    )
+    report = audit_document(doc)
+    codes = {finding["code"] for finding in report["errors"]}
+    assert "motion-css-origin" in codes
+
+
+def test_audit_accepts_css_origin_on_node_style(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc, rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=2.0,
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "scaleY(2)"}},
+            {"offset": "to", "properties": {"transform": "scaleY(1)"}},
+        ],
+    )
+    rect.style["transform-origin"] = "30px 40px"  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        "svg_mcp.model.motion.css_anchor_properties", lambda *_args, **_kwargs: None
+    )
+    assert "motion-css-origin" not in {f["code"] for f in audit_document(doc)["errors"]}
+
+
+def test_audit_full_turn_loop_is_closed() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=4.0,
+        easing="linear",
+        iterations="infinite",
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "rotate(0deg)"}},
+            {"offset": "to", "properties": {"transform": "rotate(360deg)"}},
+        ],
+    )
+    codes = {finding["code"] for finding in audit_document(doc)["warnings"]}
+    assert "motion-loop-jump" not in codes
+
+
+def test_audit_partial_turn_loop_still_jumps() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=4.0,
+        easing="linear",
+        iterations="infinite",
+        transform_origin=[30, 40],
+        keyframes=[
+            {"offset": "from", "properties": {"transform": "rotate(0deg)"}},
+            {"offset": "to", "properties": {"transform": "rotate(270deg)"}},
+        ],
+    )
+    codes = {finding["code"] for finding in audit_document(doc)["warnings"]}
+    assert "motion-loop-jump" in codes

@@ -283,6 +283,56 @@ def normalise_offset(value: float | int | str) -> float:
     return number
 
 
+#: Transform functions that act about the origin (``translate`` is origin-independent). The
+#: same predicate the sampler uses in ``ops/motion_sample:441``.
+_ANCHORED_TRANSFORM = re.compile(r"rotate|scale|skew", re.IGNORECASE)
+
+
+def needs_css_origin(track: Track) -> bool:
+    """True when a CSS track's transform reads an origin, so the stylesheet must name one."""
+    if track.kind != "css":
+        return False
+    return any(
+        key == "transform" and _ANCHORED_TRANSFORM.search(str(value))
+        for frame in track.keyframes
+        for key, value in frame.properties.items()
+    )
+
+
+def css_anchor_properties(
+    track: Track,
+    resolve: Callable[[Track], tuple[float, float] | None] | None = None,
+) -> dict[str, str] | None:
+    """The declarations that make the browser's origin equal the sampler's :func:`origin_of`.
+
+    ``Track.origin`` is applied by the frame sampler, which wraps a baked transform in
+    ``translate(origin) … translate(-origin)``. CSS knows no such wrapper: it reads
+    ``transform-origin`` / ``transform-box``, whose SVG default is ``(0, 0)``. Emitting only
+    ``transform: scaleY(…)`` would scale a bar from the top of the canvas and swing a needle
+    round the canvas corner in a browser while the filmstrip (which bakes from the metadata)
+    still looked right. The anchor is repeated in every keyframe stop: one node can carry
+    several tracks with different origins, and a keyframe declaration beats the inline style.
+    An author who puts ``transform-origin`` in a stop owns it; leave those values untouched.
+    """
+    if not needs_css_origin(track):
+        return None
+    if any("transform-origin" in frame.properties for frame in track.keyframes):
+        return None
+    point: tuple[float, float] | None
+    if isinstance(track.origin, tuple):
+        point = track.origin
+    elif track.origin is None:
+        point = (0.0, 0.0)
+    else:  # "center": the sampler derives it from the element; the resolver must do the same
+        point = resolve(track) if resolve is not None else None
+        if point is None:
+            return {"transform-box": "fill-box", "transform-origin": "center"}
+    return {
+        "transform-box": "view-box",
+        "transform-origin": f"{_num(point[0])}px {_num(point[1])}px",
+    }
+
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -325,15 +375,26 @@ class MotionRegistry:
 
     # -- emission ---------------------------------------------------------
 
-    def css(self) -> str:
-        """The full ``@keyframes`` block (empty when there are no CSS tracks)."""
+    def css(
+        self,
+        resolve_origin: Callable[[Track], tuple[float, float] | None] | None = None,
+    ) -> str:
+        """The full ``@keyframes`` block (empty when there are no CSS tracks).
+
+        ``resolve_origin`` maps a track to the user-space anchor the sampler would use for it
+        (needed when ``origin == "center"``). :meth:`Document.motion_css` supplies the resolver
+        from the live nodes, so the emitted CSS and the baked frames agree.
+        """
         blocks: list[str] = []
         for track in self.tracks.values():
             if track.kind != "css":
                 continue
+            anchor = css_anchor_properties(track, resolve_origin) or {}
             stops = " ".join(
                 f"{_num(frame.offset * 100)}%{{"
-                + ";".join(f"{kebab(k)}:{_sanitize(v)}" for k, v in frame.properties.items())
+                + ";".join(
+                    f"{kebab(k)}:{_sanitize(v)}" for k, v in {**frame.properties, **anchor}.items()
+                )
                 + "}"
                 for frame in track.keyframes
             )
@@ -591,9 +652,11 @@ __all__ = [
     "Keyframe",
     "MotionRegistry",
     "Track",
+    "css_anchor_properties",
     "css_ident",
     "kebab",
     "materialize",
+    "needs_css_origin",
     "normalise_offset",
     "parse_duration",
     "restore",

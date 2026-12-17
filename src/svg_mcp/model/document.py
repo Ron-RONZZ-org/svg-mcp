@@ -16,7 +16,7 @@ import inkex
 from inkex import BaseElement, SvgDocumentElement
 
 from .errors import AmbiguousReference, MotionError, NodeNotFound
-from .motion import MotionRegistry
+from .motion import MotionRegistry, Track
 
 #: The theme-residency stamp written on the root at serialize time (see `Document.to_svg`):
 #: a JSON list of {name, variant, routes} so an export/import round-trip can re-materialize
@@ -176,6 +176,20 @@ class Document:
         sheet.set_id(self._STYLESHEET_ID)
         return sheet
 
+    def motion_css(self) -> str:
+        """Motion's ``@keyframes`` block, with each transform anchor resolved from its node."""
+        return self.motion.css(self._motion_origin)
+
+    def _motion_origin(self, track: Track) -> tuple[float, float] | None:
+        """The user-space origin the frame sampler uses for ``track`` (``"center"`` → bbox)."""
+        element = self.svg.getElementById(track.target)
+        if element is None:
+            return None
+        # local import: ops.motion_sample imports model types at module level
+        from ..ops.motion_sample import origin_of
+
+        return origin_of(element, track)
+
     def sync_stylesheet(self) -> None:
         """Rewrite the single ``<style>`` sheet from the live registries, in precedence order.
 
@@ -190,7 +204,7 @@ class Document:
             "." + name + " { " + "; ".join(f"{k}:{v}" for k, v in props.items()) + " }"
             for name, props in self.styles.items()
         )
-        motion = self.motion.css()
+        motion = self.motion_css()
         if motion:
             blocks.append(motion)
         if not blocks:
