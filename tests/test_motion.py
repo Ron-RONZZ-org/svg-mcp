@@ -167,6 +167,34 @@ def test_to_svg_transform_axis_shorthands() -> None:
     assert to_svg_transform("rotateZ(1)") is None
 
 
+def test_negative_transform_numbers_keep_their_sign() -> None:
+    assert to_svg_transform("translate(-60px, -30px)") == "translate(-60, -30)"
+    assert to_svg_transform("translateX(-25px)") == "translate(-25, 0)"
+    assert to_svg_transform("translateY(-25px)") == "translate(0, -25)"
+    assert lerp_value("-60px", "0px", 0.5) == "-30px"
+    assert lerp_value("translate(0px, 0px)", "translate(-60px, -30px)", 0.5) == (
+        "translate(-30, -15)"
+    )
+
+
+def test_bake_negative_translate_moves_in_negative_direction() -> None:
+    doc, _rect = _doc_with_rect()
+    add_animation(
+        doc,
+        targets="box",
+        duration=10.0,
+        easing="linear",
+        iterations="infinite",
+        keyframes=[
+            {"offset": 0, "properties": {"transform": "translate(0px, 0px)"}},
+            {"offset": 1, "properties": {"transform": "translate(-60px, -30px)"}},
+        ],
+    )
+    svg, notes = bake(doc, 2.5)
+    assert notes == []
+    assert 'transform="translate(-15, -7.5)"' in svg
+
+
 # ---------------------------------------------------------------------------
 # Path length (dash="auto") and motion points
 # ---------------------------------------------------------------------------
