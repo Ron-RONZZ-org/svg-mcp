@@ -2226,6 +2226,177 @@ def create_layer(
     return ops.create_layer(_doc(document_id), name=name, parent=parent).as_dict()
 
 
+# --- layout sections / auto-layout -----------------------------------------
+
+
+@tool
+@emits_change
+def add_section(
+    *,
+    document_id: str,
+    name: str | None = None,
+    layout: Literal["flow", "stack", "row", "grid", "overlay"] = "flow",
+    gap: float = 24.0,
+    padding: float = 24.0,
+    cols: int = 1,
+    float: Literal["auto", "none"] = "auto",
+    fit: Literal["grow", "fixed"] = "grow",
+    width: float | None = None,
+    height: float | None = None,
+    min_width: float | None = None,
+    max_width: float | None = None,
+    parent: str | None = None,
+    style: ShapeStyle | None = None,
+    transform: str | None = None,
+) -> dict[str, str | None | list[str]]:
+    """Create a layout section: a group whose children are placed automatically by `reflow_layout`.
+
+    Add children with the usual constructors (`add_rect`, `add_text`, `add_math`, …) passing
+    `parent=<section>`; `reflow_layout` then stacks / rows / grids them with `gap` and `padding`,
+    shelf-packs sibling top-level sections (`float="auto"`), and grows the canvas if needed.
+    Width/height default to the content's intrinsic size; set `width` and/or `height` to fix them
+    (`fit="fixed"` requires a height).
+
+    Args:
+        name: Friendly label for the section.
+        layout: "flow"/"stack" (vertical), "row" (wrap left-to-right), "grid" or "overlay".
+        gap: Space between child items in user units.
+        padding: Inner margin around the section content.
+        cols: Column count for layout="grid".
+        float: "auto" lets root-level shelf packing place the section; "none" pins it where it is.
+        fit: "grow" follows the content height; "fixed" keeps the explicit `height`.
+        width: Optional fixed section width.
+        height: Optional fixed section height.
+        min_width: Minimum natural width of the section box.
+        max_width: Maximum natural width of the section box.
+        parent: Parent group/section id or name; omit for the document root.
+        style: Optional group style (fill/stroke/etc.).
+        transform: Optional initial SVG transform string.
+
+    Returns:
+        The new section's {id, tag, name, auto_styles}.
+    """
+    doc = _doc(document_id)
+    ref = ops.add_section(
+        doc,
+        name=name,
+        layout=layout,
+        gap=gap,
+        padding=padding,
+        cols=cols,
+        float=float,
+        fit=fit,
+        width=width,
+        height=height,
+        min_width=min_width,
+        max_width=max_width,
+        parent=parent,
+        style=_style(style),
+        transform=transform,
+    )
+    return _placed(doc, ref)
+
+
+@tool
+@emits_change
+def edit_section(
+    *,
+    document_id: str,
+    target: str,
+    layout: Literal["flow", "stack", "row", "grid", "overlay"] | None = None,
+    gap: float | None = None,
+    padding: float | None = None,
+    cols: int | None = None,
+    float: Literal["auto", "none"] | None = None,
+    fit: Literal["grow", "fixed"] | None = None,
+    width: float | Literal["auto"] | None = None,
+    height: float | Literal["auto"] | None = None,
+) -> dict[str, str | None]:
+    """Edit a section's layout parameters in place; width/height accept "auto" to clear."""
+    return ops.edit_section(
+        _doc(document_id),
+        target,
+        layout=layout,
+        gap=gap,
+        padding=padding,
+        cols=cols,
+        float=float,
+        fit=fit,
+        width=width,
+        height=height,
+    ).as_dict()
+
+
+@tool
+@emits_change
+def pin_node(*, document_id: str, target: str, pinned: bool = True) -> dict[str, str | None]:
+    """Pin (or unpin) a node so reflow_layout leaves its current local position untouched.
+
+    Pinned root-level sections are treated as fixed obstacles for the auto-flow; pinned children
+    inside a section keep their local coordinates instead of joining the section's flow.
+    """
+    return ops.pin_node(_doc(document_id), target, pinned).as_dict()
+
+
+@tool
+@emits_change
+def set_layout_policy(
+    *,
+    document_id: str,
+    margin: float | None = None,
+    gap: float | None = None,
+    max_width: float | None = None,
+    max_height: float | None = None,
+    grow: Literal["height", "both", "none"] | None = None,
+) -> dict[str, float | str]:
+    """Set the document's auto-layout policy (margins/gaps/canvas growth caps).
+
+    Args:
+        margin: Canvas margin around the auto-flow (default 48).
+        gap: Gap between sibling top-level sections (default 24).
+        max_width: Hard ceiling on canvas width growth (default 1600).
+        max_height: Hard ceiling on canvas height growth (default 1600).
+        grow: "height" (default) grows canvas height on overflow, "both" also grows width for
+            sections wider than the content column, "none" raises an error on overflow.
+
+    Returns:
+        The effective policy {margin, gap, max_width, max_height, grow}.
+    """
+    return ops.set_layout_policy(
+        _doc(document_id),
+        margin=margin,
+        gap=gap,
+        max_width=max_width,
+        max_height=max_height,
+        grow=grow,
+    )
+
+
+@tool
+@emits_change
+def reflow_layout(
+    *,
+    document_id: str,
+    scope: str | None = None,
+    allow_canvas_grow: bool = True,
+) -> dict[str, object]:
+    """Auto-layout every section (or one section with `scope`) and grow the canvas if needed.
+
+    Idempotent: calling it twice leaves an already laid-out document unchanged. When the flow
+    exceeds the canvas, the canvas height grows (and width for policy grow="both"), the
+    `data-ground` rect is resized, and the attribution block is kept anchored at bottom-centre.
+
+    Args:
+        scope: Optional section id/name to reflow only that section (in place).
+        allow_canvas_grow: false refuses to grow the canvas and raises on overflow.
+
+    Returns:
+        {sections, placed:[{id,name,x,y,width,height}], pinned, canvas_width, canvas_height,
+         grew, width_delta, height_delta}.
+    """
+    return ops.reflow_layout(_doc(document_id), scope=scope, allow_canvas_grow=allow_canvas_grow)
+
+
 # --- modification ----------------------------------------------------------
 
 
