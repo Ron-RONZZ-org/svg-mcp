@@ -23,16 +23,19 @@ their local position during reflow.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import inkex
 from inkex import BaseElement
+from lxml import etree
 
 from ..model.document import GROUND_ATTR, Document
 from ..model.errors import InvalidArgument
 from ..model.handles import NodeRef
-from ..query.outline import _bbox_xywh, _is_visual
+from ..model.motion import Track, materialize, needs_css_origin
+from ..query.outline import _bbox_xywh, _is_visual, _text_style
+from ..typeset import FontNotFound, measure_text, parse_font_size
 from .construct import create_group
 from .paint import resolve_paint_refs
 
@@ -51,6 +54,8 @@ HEIGHT_ATTR = "data-layout-height"
 MIN_WIDTH_ATTR = "data-layout-min-width"
 MAX_WIDTH_ATTR = "data-layout-max-width"
 PIN_ATTR = "data-layout-pin"
+_WRAP_SOURCE_ATTR = "data-layout-full-text"
+_SVG_NS = "http://www.w3.org/2000/svg"
 
 _POLICY_ATTRS = {
     "margin": "data-layout-margin",
@@ -347,6 +352,162 @@ def pin_node(doc: Document, target: str, pinned: bool = True) -> NodeRef:
     return _ref(element)
 
 
+def _local_tag(element: object) -> str:
+    return str(getattr(element, "tag", "")).rsplit("}", 1)[-1].lower()
+
+
+def _text_width_height(element: BaseElement, text: str) -> tuple[float, float] | None:
+    style = _text_style(element)
+    family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
+    size = parse_font_size(style.get("font-size"), 16.0)
+    bold = style.get("font-weight", "").strip().lower() in {
+        "bold",
+        "bolder",
+        "600",
+        "700",
+        "800",
+        "900",
+    }
+    italic = style.get("font-style", "").strip().lower() in {"italic", "oblique"}
+    try:
+        return measure_text(text, font_family=family, font_size=size, bold=bold, italic=italic)
+    except FontNotFound:
+        return None
+
+
+def _split_long_token(element: BaseElement, token: str, max_width: float) -> list[str]:
+    parts: list[str] = []
+    current = ""
+    for char in token:
+        candidate = current + char
+        metrics = _text_width_height(element, candidate)
+        if current and metrics is not None and metrics[0] > max_width:
+            parts.append(current)
+            current = char
+        else:
+            current = candidate
+    if current:
+        parts.append(current)
+    return parts
+
+
+def _unwrap_layout_text(element: BaseElement) -> str | None:
+    source = element.get(_WRAP_SOURCE_ATTR)
+    if source is None:
+        return None
+    for child in list(element):
+        if _local_tag(child) == "tspan":
+            element.remove(child)
+    element.text = str(source)
+    return str(source)
+
+
+def _wrap_text_child(element: BaseElement, max_width: float) -> None:
+    """Wrap a `<text>` child onto `<tspan>` lines no wider than `max_width` when needed."""
+    if str(getattr(element, "TAG", "")) != "text":
+        return
+    full = _unwrap_layout_text(element)
+    if full is None:
+        if any(_local_tag(child) == "tspan" for child in element):
+            return  # author-authored multiline text: leave it alone
+        full = element.text or ""
+    if not full.strip():
+        return
+    metrics = _text_width_height(element, full)
+    if metrics is None:
+        return
+    width, line_height = metrics
+    if width <= max_width + 0.01:
+        element.attrib.pop(_WRAP_SOURCE_ATTR, None)
+        return
+
+    words = full.split()
+    tokens: list[str] = []
+    for word in words:
+        word_metrics = _text_width_height(element, word)
+        if word_metrics is not None and word_metrics[0] > max_width:
+            tokens.extend(_split_long_token(element, word, max_width))
+        else:
+            tokens.append(word)
+
+    lines: list[str] = []
+    current = ""
+    for token in tokens:
+        candidate = token if not current else f"{current} {token}"
+        candidate_metrics = _text_width_height(element, candidate)
+        if current and candidate_metrics is not None and candidate_metrics[0] > max_width:
+            lines.append(current)
+            current = token
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    if len(lines) <= 1:
+        return
+
+    x_raw = element.get("x")
+    y_raw = element.get("y")
+    try:
+        x0 = float(str(x_raw).rstrip("px")) if x_raw is not None else 0.0
+        y0 = float(str(y_raw).rstrip("px")) if y_raw is not None else 0.0
+    except ValueError:
+        return
+    line_step = line_height * 1.15
+    element.text = None
+    for index, line in enumerate(lines):
+        tspan = etree.SubElement(element, f"{{{_SVG_NS}}}tspan")
+        tspan.set("x", _num(x0))
+        tspan.set("y", _num(y0 + index * line_step))
+        tspan.text = line
+    element.set(_WRAP_SOURCE_ATTR, full)
+
+
+def _snapshot_track_origins(doc: Document) -> dict[str, tuple[Track, tuple[float, float]]]:
+    """Remember explicit CSS transform-origin anchors and each target's own-space position."""
+    snapshot: dict[str, tuple[Track, tuple[float, float]]] = {}
+    for track in doc.motion.tracks.values():
+        if track.kind != "css" or not needs_css_origin(track):
+            continue
+        if not isinstance(track.origin, tuple):
+            continue
+        element = doc.svg.getElementById(track.target)
+        if element is None:
+            continue
+        try:
+            point = element.transform.apply_to_point((0.0, 0.0))
+            snapshot[track.name] = (track, (float(point[0]), float(point[1])))
+        except Exception:
+            continue
+    return snapshot
+
+
+def _update_track_origins(
+    doc: Document, snapshot: dict[str, tuple[Track, tuple[float, float]]]
+) -> None:
+    """Shift explicit CSS transform origins with reflowed targets, then re-emit CSS."""
+    changed = False
+    for name, (_old_track, before) in snapshot.items():
+        track = doc.motion.get(name)
+        if track is None or not isinstance(track.origin, tuple):
+            continue
+        element = doc.svg.getElementById(track.target)
+        if element is None:
+            continue
+        try:
+            point = element.transform.apply_to_point((0.0, 0.0))
+            dx = float(point[0]) - before[0]
+            dy = float(point[1]) - before[1]
+        except Exception:
+            continue
+        if abs(dx) <= 1e-9 and abs(dy) <= 1e-9:
+            continue
+        origin = (round(track.origin[0] + dx, 4), round(track.origin[1] + dy, 4))
+        doc.motion.add(replace(track, origin=origin))
+        changed = True
+    if changed or doc.motion.tracks:
+        materialize(doc)
+
+
 def _place_child(item: _Item, target_x: float, target_y: float) -> None:
     if item.section:
         transform = inkex.Transform()
@@ -415,6 +576,8 @@ def _layout_section(
             child_w, child_h = _layout_section(doc, child, content_limit, policy)
             items.append(_Item(child, child_w, child_h, None, True))
         else:
+            if str(getattr(child, "TAG", "")) == "text":
+                _wrap_text_child(child, content_limit)
             box = _box_of(child)
             if box is None:
                 continue
@@ -531,6 +694,7 @@ def reflow_layout(
         raise InvalidArgument("the document has no readable canvas size; create_document first")
     policy = _read_policy(doc)
     min_x, min_y, width, height = (float(value) for value in view)
+    origin_snapshot = _snapshot_track_origins(doc)
 
     if scope is not None:
         section = doc.resolve(scope)
@@ -541,6 +705,7 @@ def reflow_layout(
             doc, section, max(1.0, width - 2.0 * policy.margin), policy
         )
         section.transform = saved
+        _update_track_origins(doc, origin_snapshot)
         return {
             "sections": 1,
             "scope": str(section.get_id()),
@@ -668,6 +833,8 @@ def reflow_layout(
                 old_h=height,
             )
             grew = True
+
+    _update_track_origins(doc, origin_snapshot)
 
     return {
         "sections": len(placed) + len(pinned_sections),

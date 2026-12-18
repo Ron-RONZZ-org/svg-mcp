@@ -17,7 +17,8 @@ import tinycss2
 from ..model.document import GROUND_ATTR, Document
 from ..model.motion import needs_css_origin
 from ..query import get_bbox
-from ..typeset import measure_text, parse_font_size
+from ..query.outline import _text_bbox_xywh
+from ..typeset import parse_font_size
 from ..validate import validate_svg_text
 from .motion_sample import bake_tree, frame_times, parse_transform, sample_properties
 
@@ -62,28 +63,6 @@ def _style_of(element: object) -> dict[str, str]:
         if attr_value is not None:
             style.setdefault(key, str(attr_value))
     return style
-
-
-def _text_metrics(text: str, style: dict[str, str]) -> tuple[float, float]:
-    family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
-    size = parse_font_size(style.get("font-size"), 16.0)
-    bold = style.get("font-weight", "").strip().lower() in {
-        "bold",
-        "bolder",
-        "600",
-        "700",
-        "800",
-        "900",
-    }
-    italic = style.get("font-style", "").strip().lower() in {"italic", "oblique"}
-    return measure_text(text, font_family=family, font_size=size, bold=bold, italic=italic)
-
-
-def _rect(x: float, y: float, width: float, height: float, anchor: str) -> Rect:
-    ascent = height * _ASCENT_RATIO
-    descent = height - ascent
-    left = x - width / 2 if anchor == "middle" else x - width if anchor == "end" else x
-    return (left, y - ascent, left + width, y + descent)
 
 
 def _overlap(a: Rect, b: Rect) -> bool:
@@ -409,18 +388,20 @@ def audit_document(
             if element.get("data-attribution") == "1":
                 # The built-in credit is chrome: collision checks ignore it, like the ground.
                 continue
-            content = element.text or ""
+            content = "".join(str(part) for part in element.itertext())
             if not content.strip():
                 continue
             text_runs += 1
             style = _style_of(element)
-            x = element.get("x")
-            y = element.get("y")
-            if x is not None and y is not None:
-                with contextlib.suppress(Exception):
-                    width, height = _text_metrics(content, style)
-                    anchor = style.get("text-anchor", "start")
-                    rect = _to_world_rect(element, _rect(float(x), float(y), width, height, anchor))
+            with contextlib.suppress(Exception):
+                text_box = _text_bbox_xywh(element)
+                if text_box is not None:
+                    rect = (
+                        text_box[0],
+                        text_box[1],
+                        text_box[0] + text_box[2],
+                        text_box[1] + text_box[3],
+                    )
                     text_rects.append((str(node_id) if node_id else "", rect))
                     if canvas is not None and not _inside_canvas(rect, canvas, tolerance):
                         errors.append(

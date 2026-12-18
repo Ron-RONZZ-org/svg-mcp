@@ -72,22 +72,24 @@ def _text_style(element: object) -> dict[str, str]:
     return style
 
 
-def _text_bbox_xywh(element: object) -> list[float] | None:
-    """Shaped, world-absolute box for a ``<text>``.
+def _local_tag(element: object) -> str:
+    return str(getattr(element, "tag", "")).rsplit("}", 1)[-1].lower()
 
-    Inkex's ``bounding_box`` has no shaping for text and reports a zero-size point, so a text
-    node's extent is measured with the same font metrics the labels are placed with, then mapped
-    through the node's composed transform. Returns None when the font or position is unavailable.
-    """
-    get = getattr(element, "get", lambda _name: None)
-    x, y = get("x"), get("y")
+
+def _first_float(value: object) -> float | None:
+    if value is None:
+        return None
+    parts = str(value).replace(",", " ").split()
+    if not parts:
+        return None
+    text = parts[0].rstrip("px")
     try:
-        content = "".join(str(part) for part in element.itertext())  # type: ignore[attr-defined]
-    except Exception:
+        return float(text)
+    except ValueError:
         return None
-    if x is None or y is None or not content.strip():
-        return None
-    style = _text_style(element)
+
+
+def _text_line_metrics(content: str, style: dict[str, str]) -> tuple[float, float, str] | None:
     family = style.get("font-family", "Liberation Serif").split(",")[0].strip().strip("'\"")
     size = parse_font_size(style.get("font-size"), 16.0)
     bold = style.get("font-weight", "").strip().lower() in {
@@ -105,16 +107,80 @@ def _text_bbox_xywh(element: object) -> list[float] | None:
         )
     except FontNotFound:
         return None
-    anchor = style.get("text-anchor", "start")
-    left = (
-        float(x) - width / 2
-        if anchor == "middle"
-        else float(x) - width
-        if anchor == "end"
-        else float(x)
+    return width, height, style.get("text-anchor", "start")
+
+
+def _line_rect(
+    x: float, y: float, width: float, height: float, anchor: str
+) -> tuple[float, float, float, float]:
+    left = x - width / 2 if anchor == "middle" else x - width if anchor == "end" else x
+    top = y - height * _ASCENT_RATIO
+    return (left, top, left + width, top + height)
+
+
+def _text_local_lines(element: object) -> list[tuple[float, float, float, float]] | None:
+    """Local-coordinate line boxes of a ``<text>``, one per direct run or ``<tspan>`` line."""
+    get = getattr(element, "get", lambda _name: None)
+    parent_style = _text_style(element)
+    children = (
+        [child for child in list(element) if _local_tag(child) == "tspan"]
+        if hasattr(element, "__iter__")
+        else []
     )
-    top = float(y) - height * _ASCENT_RATIO
-    local = (left, top, left + width, top + height)
+    lines: list[tuple[float, float, float, float]] = []
+    if children:
+        base_x = _first_float(get("x")) or 0.0
+        base_y = _first_float(get("y")) or 0.0
+        current_x, current_y = base_x, base_y
+        for child in children:
+            content = "".join(str(part) for part in child.itertext())
+            if not content.strip():
+                continue
+            child_style = {**parent_style, **_text_style(child)}
+            metrics = _text_line_metrics(content, child_style)
+            if metrics is None:
+                return None
+            width, height, anchor = metrics
+            child_x = _first_float(child.get("x"))
+            child_y = _first_float(child.get("y"))
+            dy = _first_float(child.get("dy"))
+            if child_x is not None:
+                current_x = child_x
+            if child_y is not None:
+                current_y = child_y
+            elif dy is not None:
+                current_y += dy
+            lines.append(_line_rect(current_x, current_y, width, height, anchor))
+        if lines:
+            return lines
+    direct = getattr(element, "text", None) or ""
+    x = _first_float(get("x"))
+    y = _first_float(get("y"))
+    if x is None or y is None or not str(direct).strip():
+        return None
+    metrics = _text_line_metrics(str(direct), parent_style)
+    if metrics is None:
+        return None
+    width, height, anchor = metrics
+    return [_line_rect(x, y, width, height, anchor)]
+
+
+def _text_bbox_xywh(element: object) -> list[float] | None:
+    """Shaped, world-absolute box for a ``<text>`` (including wrapped ``<tspan>`` lines).
+
+    Inkex's ``bounding_box`` has no shaping for text and reports a zero-size point, so a text
+    node's extent is measured with the same font metrics the labels are placed with, then mapped
+    through the node's composed transform. Multiple lines (``<tspan x/y/dy>``) are measured per
+    line and unioned. Returns None when the font or position is unavailable.
+    """
+    lines = _text_local_lines(element)
+    if not lines:
+        return None
+    left = min(line[0] for line in lines)
+    top = min(line[1] for line in lines)
+    right = max(line[2] for line in lines)
+    bottom = max(line[3] for line in lines)
+    local = (left, top, right, bottom)
     try:
         ctm = element.composed_transform()  # type: ignore[attr-defined]
     except Exception:  # pragma: no cover - a detached or transform-less node
