@@ -105,6 +105,13 @@ from .diagram_layout import DiagramLayout, layout_diagram
 from .geometry import edit_path, edit_shape
 from .graph import GraphEdge, GraphGroup, GraphImport, GraphNode, add_diagram_graph
 from .layers import list_layers, move_to_layer, rename_layer, set_layer_state
+from .layout import (
+    add_section,
+    edit_section,
+    pin_node,
+    reflow_layout,
+    set_layout_policy,
+)
 from .meta import (
     get_document_metadata,
     resize_document,
@@ -283,6 +290,12 @@ __all__ = [
     "edit_diagram_container",
     "layout_diagram",
     "reflow",
+    # sections / auto-layout
+    "add_section",
+    "edit_section",
+    "pin_node",
+    "reflow_layout",
+    "set_layout_policy",
     # chart facades
     "AxesSpec",
     "BarData",
