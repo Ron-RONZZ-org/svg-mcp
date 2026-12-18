@@ -8,6 +8,7 @@ import pytest
 
 from svg_mcp.model.document import Document
 from svg_mcp.model.errors import InvalidArgument, NodeNotFound
+from svg_mcp.ops.audit import audit_document
 from svg_mcp.ops.background import set_background
 from svg_mcp.ops.construct import add_rect, add_text, create_group
 from svg_mcp.ops.layout import (
@@ -17,6 +18,7 @@ from svg_mcp.ops.layout import (
     reflow_layout,
     set_layout_policy,
 )
+from svg_mcp.ops.motion import add_animation
 from svg_mcp.query import get_bbox
 
 
@@ -35,7 +37,9 @@ def _fake_text_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
         return (len(text) * font_size * 0.5, font_size * 1.2)
 
     outline = importlib.import_module("svg_mcp.query.outline")
+    layout = importlib.import_module("svg_mcp.ops.layout")
     monkeypatch.setattr(outline, "measure_text", fake)
+    monkeypatch.setattr(layout, "measure_text", fake)
 
 
 def _bbox(doc: Document, target: str) -> tuple[float, float, float, float]:
@@ -273,3 +277,108 @@ def test_edit_section_policy_and_validation() -> None:
         add_section(doc, fit="fixed")
     with pytest.raises(InvalidArgument, match="margin must be positive"):
         set_layout_policy(doc, margin=0)
+
+
+def test_text_wraps_to_section_width_into_tspans() -> None:
+    doc = Document.create(500, 400)
+    section = add_section(doc, name="body", layout="stack", gap=10, padding=10, width=200)
+    text = add_text(
+        doc,
+        x=0,
+        y=0,
+        content="alpha beta gamma delta epsilon zeta",
+        parent=section.id,
+        name="prose",
+        style={"font-family": "DejaVu Serif", "font-size": "30px"},
+    )
+    add_rect(doc, x=0, y=0, width=50, height=20, parent=section.id, name="after")
+    result = reflow_layout(doc)
+    element = doc.resolve(text.id)
+    lines = [child for child in element if str(child.tag).rsplit("}", 1)[-1] == "tspan"]
+    assert len(lines) >= 2
+    assert all(
+        len("".join(str(part) for part in line.itertext())) * 30 * 0.5 <= 180.01 for line in lines
+    )
+    text_box = _bbox(doc, text.id)
+    assert text_box[2] <= 180.01
+    assert text_box[3] > 30 * 1.2  # taller than one line
+    after_box = _bbox(doc, "after")
+    assert after_box[1] == pytest.approx(text_box[1] + text_box[3] + 10)
+    assert result["placed"][0]["width"] == 200  # type: ignore[index]
+    report = audit_document(doc)
+    assert report["ok"] is True
+    assert report["metrics"]["text_runs"] == 1  # type: ignore[index]
+    # idempotent across a second reflow
+    once = doc.to_svg()
+    second = reflow_layout(doc)
+    assert second["placed"] == result["placed"]
+    assert doc.to_svg() == once
+
+
+def test_text_rewraps_when_section_width_changes() -> None:
+    doc = Document.create(900, 400)
+    section = add_section(doc, name="body", layout="stack", padding=10, width=200)
+    text = add_text(
+        doc,
+        x=0,
+        y=0,
+        content="one two three four five six seven eight nine ten",
+        parent=section.id,
+        name="prose",
+        style={"font-family": "DejaVu Serif", "font-size": "30px"},
+    )
+    reflow_layout(doc)
+    assert any(str(child.tag).endswith("tspan") for child in doc.resolve(text.id))
+    edit_section(doc, "body", width=760)
+    reflow_layout(doc)
+    element = doc.resolve(text.id)
+    assert not any(str(child.tag).endswith("tspan") for child in element)
+    assert element.get("data-layout-full-text") is None
+    assert _bbox(doc, text.id)[2] <= 740
+
+
+def test_reflow_updates_explicit_css_transform_origin() -> None:
+    doc = Document.create(500, 400)
+    section = add_section(doc, name="body", layout="stack", gap=0, padding=10)
+    add_rect(doc, x=0, y=0, width=60, height=20, parent=section.id, name="bar")
+    add_animation(
+        doc,
+        targets="bar",
+        duration=2.0,
+        easing="linear",
+        iterations="infinite",
+        direction="alternate",
+        transform_origin=[30, 20],
+        keyframes=[
+            {"offset": 0, "properties": {"transform": "scaleY(1)"}},
+            {"offset": 1, "properties": {"transform": "scaleY(2)"}},
+        ],
+    )
+    assert "transform-origin:30px 20px" in doc.motion_css()
+    reflow_layout(doc)
+    # layout moved the child within its section by (10, 10); the pivot follows it.
+    assert "transform-origin:40px 30px" in doc.motion_css()
+    assert _bbox(doc, "bar")[:2] == (58, 58)
+
+
+def test_reflow_updates_center_transform_origin_for_moved_node() -> None:
+    doc = Document.create(500, 400)
+    section = add_section(doc, name="body", layout="stack", gap=0, padding=10)
+    add_rect(doc, x=0, y=0, width=60, height=20, parent=section.id, name="bar")
+    add_animation(
+        doc,
+        targets="bar",
+        duration=2.0,
+        easing="linear",
+        iterations="infinite",
+        direction="alternate",
+        transform_origin="center",
+        keyframes=[
+            {"offset": 0, "properties": {"transform": "scale(1)"}},
+            {"offset": 1, "properties": {"transform": "scale(1.2)"}},
+        ],
+    )
+    assert "transform-origin:30px 10px" in doc.motion_css()
+    reflow_layout(doc)
+    # own-space move of (10, 10) shifts the resolved box centre to (40, 20)
+    assert "transform-origin:40px 20px" in doc.motion_css()
