@@ -179,8 +179,7 @@ def crossings(
                 continue
             point, tangent = found
             if any(
-                math.hypot(point[0] - hit.point[0], point[1] - hit.point[1]) <= 1e-6
-                for hit in hits
+                math.hypot(point[0] - hit.point[0], point[1] - hit.point[1]) <= 1e-6 for hit in hits
             ):
                 continue
             hits.append(Crossing(point=point, tangent=tangent, start=p, end=q))
