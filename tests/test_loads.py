@@ -97,6 +97,8 @@ def test_add_loads_lands_every_tip_on_the_deformed_surface() -> None:
     arrows = result["arrows"]
     assert len(arrows) == 5
     assert result["tail_line_id"] is not None
+    # A vertical arrow keeps its requested x exactly, even on a curved member.
+    assert [arrow["tip"][0] for arrow in arrows] == [50.0, 70.0, 100.0, 130.0, 150.0]
     for arrow in arrows:
         tip_x, tip_y = arrow["tip"]
         tail_x, tail_y = arrow["tail"]
@@ -108,6 +110,20 @@ def test_add_loads_lands_every_tip_on_the_deformed_surface() -> None:
         assert math.isclose(check["points"][0]["y"], tip_y, abs_tol=0.05)
     # Tails follow the member, not a straight line: middle tails are lower than end tails.
     assert arrows[2]["tail"][1] > arrows[0]["tail"][1]
+
+
+def test_surface_point_keeps_the_queried_x_at_a_polyline_vertex() -> None:
+    doc = Document.create(400, 300)
+    add_path(
+        doc,
+        d="M 100 100 C 110 130 130 130 140 100",
+        name="deformed-beam",
+        style={"fill": "none", "stroke": "#f4f9fd", "stroke-width": 10},
+    )
+    # x = 120 is the curve's midpoint (a sampled polyline vertex); the offset segment's x range
+    # would otherwise miss the line, so the surface point must keep x = 120.
+    hit = path_point(doc, "deformed-beam", x=120, offset="surface")
+    assert hit["points"][0]["x"] == 120.0
 
 
 def test_add_loads_count_and_inset() -> None:

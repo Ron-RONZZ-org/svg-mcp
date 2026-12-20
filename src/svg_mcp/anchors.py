@@ -207,9 +207,16 @@ def surface_point(
         return crossing.point
     shifted_start = (crossing.start[0] + normal[0] * distance, crossing.start[1] + normal[1] * distance)
     shifted_end = (crossing.end[0] + normal[0] * distance, crossing.end[1] + normal[1] * distance)
-    moved = _segment_crossing(shifted_start, shifted_end, x=x, y=y)
-    if moved is not None:
-        return moved[0]
+    # Intersect the offset segment's LINE (not the clamped segment): the query line may cross
+    # exactly at a polyline vertex, where the shifted segment's x/y range no longer contains it.
+    (x1, y1), (x2, y2) = shifted_start, shifted_end
+    if x is not None:
+        if abs(x2 - x1) > _EPS:
+            t = (x - x1) / (x2 - x1)
+            return (x, y1 + t * (y2 - y1))
+    elif abs(y2 - y1) > _EPS:
+        t = (y - y1) / (y2 - y1)
+        return (x1 + t * (x2 - x1), y)
     return (
         crossing.point[0] + normal[0] * distance,
         crossing.point[1] + normal[1] * distance,
