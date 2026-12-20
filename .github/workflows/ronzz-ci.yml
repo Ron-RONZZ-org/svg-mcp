@@ -82,7 +82,7 @@ jobs:
           IMAGE_TAG="sha-${GITHUB_SHA::7}"
           printf '%s\n' "$DEPLOY_KEY" > /tmp/deploy_key
           chmod 600 /tmp/deploy_key
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-          ssh -i /tmp/deploy_key -o IdentitiesOnly=yes \
+          mkdir -p ~/.ssh && ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          ssh -i /tmp/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" "mcp-deploy svg-mcp ${IMAGE_TAG}"
           rm -f /tmp/deploy_key
