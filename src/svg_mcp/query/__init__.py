@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .anchors import path_point
 from .inspect import (
     convert_units,
     describe_document,
@@ -19,6 +20,7 @@ __all__ = [
     "OutlineNode",
     "outline",
     "get_bbox",
+    "path_point",
     "describe_document",
     "describe_node",
     "list_resources",

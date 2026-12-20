@@ -22,6 +22,18 @@ released together under one version. The format follows
   that should have used `direction="alternate"`.
 
 ### Added
+- `path_point` (tool): where a vertical (`x=…`) or horizontal (`y=…`) line meets a node's
+  outline in world coordinates. `offset="surface"` moves the hit half the target's stroke
+  width onto the side an arrow arriving along `direction` lands on (top edge for a downward
+  arrow); `all=true` returns every crossing sorted along the direction.
+- `add_loads` (tool): draws a distributed or point load whose arrow tips are intersected with
+  the target member's rendered surface (never floating in void), equal-length arrows whose
+  tails follow the member, and a tail line through the tails. `target` defaults to the single
+  solid deformed member (`deformed-…`/`final-…` node) and is required when there are several;
+  `positions` or `count`+`inset` lay out a distributed load, `kind="point"` aims at a
+  joint/node, `normal=true` aims along the local normal. Re-calling
+  with the same `name` replaces the previous `loads` group so loads can be re-aimed after the
+  member moves. Added to the `illustrator` tool profile.
 - The bundled `house` theme gains a `dark` token variant (`#0f2230` ground, light ink/stroke),
   so `load_theme(name="house", variant="dark")` inverts the whole figure without per-element
   colours.

@@ -30,6 +30,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "add_line",
         "add_path",
         "add_paths",
+        "add_loads",
         "add_text",
         "create_group",
         "add_image",
@@ -53,6 +54,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "find",
         "outline",
         "describe_node",
+        "path_point",
         # shape extras
         "boolean",
         "offset_path",
@@ -99,6 +101,9 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   labels by hand.
 - Math: `add_math` for any formula inside the figure; never Unicode superscripts or bare
   operators in `<text>`.
+- Loads: `add_loads(target=…, kind="distributed"|"point", …)` lands every arrow tip on the
+  member's surface (default target = the solid `deformed-…` node; tails follow the member).
+  `path_point` returns where a vertical/horizontal line meets a node's outline.
 - Attribution: `add_attribution(author=…, file_url=…, licence=…, licence_url=…)` places the
   built-in credit at centre-bottom (two links: the File: page and the licence deed). Pass
   `source_line` for a completely redrawn port and `lead="Adapted from … by"` for a derivative.

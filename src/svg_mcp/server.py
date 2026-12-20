@@ -73,6 +73,7 @@ from .ops.attribution import add_attribution as _add_attribution
 from .ops.audit import audit_document as _audit_document
 from .ops.background import set_background as _set_background
 from .ops.labels import add_labels as _add_labels
+from .ops.loads import add_loads as _add_loads
 from .ops.math import add_math as _add_math
 from .ops.motion import add_animation as _add_animation
 from .ops.motion import add_smil_animation as _add_smil_animation
@@ -102,6 +103,7 @@ from .query import get_subtree as _get_subtree
 from .query import get_transform as _get_transform
 from .query import list_resources as _list_resources
 from .query import outline as _outline
+from .query import path_point as _path_point
 from .query.inspect import DocumentInfo as _DocumentInfo
 from .query.inspect import DocumentValue as _DocumentValue
 from .query.inspect import Geometry as _Geometry
@@ -1057,6 +1059,49 @@ def get_bbox(*, document_id: str, target: str) -> dict[str, float] | None:
     return _get_bbox(_doc(document_id), target)
 
 
+@tool
+def path_point(
+    *,
+    document_id: str,
+    target: str,
+    x: float | None = None,
+    y: float | None = None,
+    offset: Literal["centerline", "surface"] = "centerline",
+    direction: list[float] | None = None,
+    all: bool = False,
+) -> dict[str, object]:
+    """Where a vertical (x=const) or horizontal (y=const) line meets a node's outline.
+
+    A load arrow must END ON the member, not float in void — this returns the exact landing
+    point in world coordinates, so a curved or deformed member's surface is hit without
+    guessing. Give exactly one of x or y. ``offset="surface"`` moves the hit half the target's
+    stroke width onto the side an arrow arriving along ``direction`` lands on (for a downward
+    arrow on a horizontal beam: the TOP edge); the default ``"centerline"`` stays on the axis.
+
+    Args:
+        target: Node id or friendly name (path, line, shape, or a group whose shapes are used).
+        x: Intersect the vertical line x = const (for arrows travelling vertically).
+        y: Intersect the horizontal line y = const (for arrows travelling horizontally).
+        offset: "centerline" (default) or "surface" (half the stroke width toward the arrow).
+        direction: Arrow travel direction [dx, dy] (default [0, 1] = downward); picks the first
+            hit and the surface side.
+        all: Return every crossing (sorted along direction) instead of just the first.
+
+    Returns:
+        {points: [{x, y}], stroke_width}
+    """
+    chosen = direction if direction is not None else [0.0, 1.0]
+    return _path_point(
+        _doc(document_id),
+        target,
+        x=x,
+        y=y,
+        offset=offset,
+        direction=chosen,
+        all=all,
+    )
+
+
 # --- construction ----------------------------------------------------------
 
 
@@ -1283,6 +1328,85 @@ def add_line(
         themed=themed,
     )
     return _placed(doc, ref)
+
+
+@tool
+@emits_change
+def add_loads(
+    *,
+    document_id: str,
+    target: str | None = None,
+    kind: Literal["distributed", "point"] = "distributed",
+    direction: list[float] | None = None,
+    positions: list[float] | None = None,
+    count: int | None = None,
+    inset: float = 0.0,
+    length: float = 40.0,
+    head_size: float = 22.0,
+    head_width: float = 18.0,
+    gap: float = 0.0,
+    tail_line: bool | None = None,
+    normal: bool = False,
+    axis: Literal["x", "y"] | None = None,
+    style: ShapeStyle | None = None,
+    head_style: ShapeStyle | None = None,
+    name: str = "loads",
+    parent: str | None = None,
+) -> dict[str, object]:
+    """Draw load arrows that land ON a member's surface — one call for a whole load pattern.
+
+    Each arrow's tip is intersected with the target's own geometry (surface of the stroke, so a
+    curved or deformed member's top edge is hit exactly), the arrows are equal-length and their
+    tails follow the member, and a tail line through the tails is drawn for a distributed load.
+
+    Target defaults to the solid DEFORMED member: the single node named ``deformed-…`` (or
+    ``final-…``). Pass ``target=`` to aim at a specific node (several deformed members →
+    target is required). Re-calling with the same ``name`` replaces the previous group (a
+    ``loads`` group) — after the member geometry changes, call again to re-aim every arrow.
+
+    Args:
+        target: Member (or joint/node) to land on; omit for the single deformed-… node.
+        kind: "distributed" (default) or "point" (one arrow at the node/centre).
+        direction: Arrow travel direction [dx, dy]; default [0, 1] = downward.
+        positions: Explicit coordinates along the axis where arrows land (e.g. x values).
+        count: Evenly spaced arrows across the target's extent instead of positions.
+        inset: With count, leave this much room at each end of the extent.
+        length: Arrow length from tail to tip (equal for every arrow; tails follow the member).
+        head_size: Arrowhead length along the arrow; head_width: arrowhead base width.
+        gap: Clearance between the arrow tip and the surface; 0 (default) = tip ON the surface.
+        tail_line: Draw the line through the tails (default: on for distributed with ≥2 arrows).
+        normal: true = arrows normal to the member (perpendicular to its local tangent).
+        axis: Coordinate the positions/count refer to; derived from direction (x for vertical).
+        style: Shaft/tail style (default: amber #f2b05e stroke, 4 px, round caps).
+        head_style: Arrowhead style (default: same amber fill, no stroke).
+        name: Group name; an existing node with this name is replaced first.
+        parent: Group/layer id to build inside; omit for the root.
+
+    Returns:
+        {group: {id, name}, ids, tail_line_id, target: {id, name}, stroke_width,
+         arrows: [{tip: [x, y], tail: [x, y], direction: [dx, dy], shaft_id, head_id}]}
+    """
+    doc = _doc(document_id)
+    return _add_loads(
+        doc,
+        target=target,
+        kind=kind,
+        direction=direction if direction is not None else [0.0, 1.0],
+        positions=positions,
+        count=count,
+        inset=inset,
+        length=length,
+        head_size=head_size,
+        head_width=head_width,
+        gap=gap,
+        tail_line=tail_line,
+        normal=normal,
+        axis=axis,
+        style=_style(style),
+        head_style=_style(head_style),
+        name=name,
+        parent=parent,
+    )
 
 
 @tool
