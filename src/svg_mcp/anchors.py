@@ -148,6 +148,8 @@ def _segment_crossing(
             return ((x1 + x2) / 2.0, (y1 + y2) / 2.0), (1.0, 0.0)
         t = (x - x1) / dx
     else:
+        if y is None:
+            raise InvalidArgument("give exactly one of x (vertical line) or y (horizontal line)")
         if abs(dy) <= _EPS:
             if abs(y1 - y) > 1e-6:
                 return None
@@ -219,7 +221,7 @@ def surface_point(
         if abs(x2 - x1) > _EPS:
             t = (x - x1) / (x2 - x1)
             return (x, y1 + t * (y2 - y1))
-    elif abs(y2 - y1) > _EPS:
+    elif y is not None and abs(y2 - y1) > _EPS:
         t = (y - y1) / (y2 - y1)
         return (x1 + t * (x2 - x1), y)
     return (

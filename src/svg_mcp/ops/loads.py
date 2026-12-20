@@ -218,7 +218,7 @@ def add_loads(
     shaft_style: Style = {
         "fill": "none",
         "stroke": DEFAULT_COLOR,
-        "stroke-width": 4.0,
+        "stroke-width": "4",
         "stroke-linecap": "round",
     }
     if style:
