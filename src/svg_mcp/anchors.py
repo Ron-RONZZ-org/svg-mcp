@@ -205,8 +205,14 @@ def surface_point(
     normal = side_normal(crossing.tangent, direction)
     if distance == 0:
         return crossing.point
-    shifted_start = (crossing.start[0] + normal[0] * distance, crossing.start[1] + normal[1] * distance)
-    shifted_end = (crossing.end[0] + normal[0] * distance, crossing.end[1] + normal[1] * distance)
+    shifted_start = (
+        crossing.start[0] + normal[0] * distance,
+        crossing.start[1] + normal[1] * distance,
+    )
+    shifted_end = (
+        crossing.end[0] + normal[0] * distance,
+        crossing.end[1] + normal[1] * distance,
+    )
     # Intersect the offset segment's LINE (not the clamped segment): the query line may cross
     # exactly at a polyline vertex, where the shifted segment's x/y range no longer contains it.
     (x1, y1), (x2, y2) = shifted_start, shifted_end
