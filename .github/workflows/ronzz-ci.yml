@@ -56,3 +56,33 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Deploy the image published above to ronzz-linux-server-2.
+  #
+  # The host side is a forced command (/usr/local/sbin/mcp-deploy-ssh) that
+  # only accepts "mcp-deploy <group> sha-<commit>". It pulls the image,
+  # rewrites the compose pin to the image digest, recreates just this
+  # service, waits for it to become healthy and rolls back when it does not.
+  #
+  # Needs the repository variables MCP_DEPLOY_ENABLED=true, MCP_DEPLOY_HOST
+  # and MCP_DEPLOY_USER, and the secret MCP_DEPLOY_SSH_KEY.
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.MCP_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to ronzz-linux-server-2
+        env:
+          DEPLOY_HOST: ${{ vars.MCP_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.MCP_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.MCP_DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          # The published tag is the short commit sha (see the image job).
+          IMAGE_TAG="sha-${GITHUB_SHA::7}"
+          printf '%s\n' "$DEPLOY_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          ssh -i /tmp/deploy_key -o IdentitiesOnly=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "mcp-deploy svg-mcp ${IMAGE_TAG}"
+          rm -f /tmp/deploy_key
