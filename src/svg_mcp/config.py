@@ -158,6 +158,56 @@ class Settings(BaseSettings):
             return split_dirs(value)
         return value
 
+    # --- remote content policy ----------------------------------------------
+    site_origin: str | None = "https://librescience.org"
+    """Publication origin treated as same-origin for content references (SVG_MCP_SITE_ORIGIN).
+    Root-relative / relative references are always same-origin; absolute URLs need an origin
+    match or an ``allowlist`` entry."""
+
+    allowlist: list[str] = Field(default_factory=list)
+    """Trusted origins or URL prefixes allowed for remote content (SVG_MCP_ALLOWLIST). Entries
+    may be origins (``https://upload.wikimedia.org``) or URL prefixes
+    (``https://example.org/media/``)."""
+
+    path_restrictions: list[str] = Field(default_factory=list)
+    """Optional path prefixes every resolved remote URL must match (empty = unrestricted)."""
+
+    no_remote_content: bool = False
+    """Disable all non-fragment, non-raster data references (SVG_MCP_NO_REMOTE_CONTENT)."""
+
+    remote_fetch_timeout_s: float = 10.0
+    """Timeout for preview-time fetches of allowed remote content."""
+
+    remote_max_bytes: int = 2_000_000
+    """Byte cap for a preview-time remote fetch."""
+
+    @field_validator("allowlist", "path_restrictions", mode="before")
+    @classmethod
+    def _split_url_lists(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return []
+            if text.startswith("["):
+                import json as _json  # noqa: PLC0415
+
+                try:
+                    parsed = _json.loads(text)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed]
+            return [part.strip() for part in text.split(",") if part.strip()]
+        return value
+
+    @field_validator("site_origin", mode="before")
+    @classmethod
+    def _empty_site_origin(cls, value: object) -> object:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
     # --- tool profile --------------------------------------------------------
     profile: str | None = None
     """Register only this curated tool profile instead of the full catalogue (e.g.

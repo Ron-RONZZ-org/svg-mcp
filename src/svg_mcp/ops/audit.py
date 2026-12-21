@@ -10,15 +10,18 @@ from __future__ import annotations
 import contextlib
 import re
 from dataclasses import dataclass
+from typing import Any
 
 import inkex
 import tinycss2
 
+from ..config import get_settings
 from ..model.document import GROUND_ATTR, Document
 from ..model.motion import needs_css_origin
 from ..query import get_bbox
 from ..query.outline import _text_bbox_xywh
 from ..typeset import parse_font_size
+from ..urlpolicy import policy_from_settings
 from ..validate import validate_svg_text
 from .motion_sample import bake_tree, frame_times, parse_transform, sample_properties
 
@@ -125,6 +128,17 @@ def _inside_canvas(
         and rect[2] <= min_x + width + tolerance
         and rect[3] <= min_y + height + tolerance
     )
+
+
+def _bubble_owner(element: object) -> str | None:
+    """The nearest ancestor group labelled ``bubble-<key>``, if any."""
+    node = getattr(element, "getparent", lambda: None)()
+    while node is not None:
+        label = getattr(node, "label", None)
+        if isinstance(label, str) and label.startswith("bubble-"):
+            return label
+        node = getattr(node, "getparent", lambda: None)()
+    return None
 
 
 _MOTION_TEXT_TAGS = {"text", "tspan", "textpath", "flowroot"}
@@ -372,11 +386,15 @@ def audit_document(
     mediawiki: bool = True,
     font_tiers: list[float] | None = None,
     tolerance: float = 0.5,
+    allowlist: list[str] | tuple[str, ...] | None = None,
+    no_remote_content: bool | None = None,
+    site_origin: str | None = None,
+    path_restrictions: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, object]:
     """Run every structural and upload-safety check over ``doc``."""
     errors: list[Finding] = []
     warnings: list[Finding] = []
-    text_rects: list[tuple[str, Rect]] = []
+    text_rects: list[tuple[str, Rect, str | None]] = []
     shape_rects: list[tuple[str, Rect]] = []
     text_runs = 0
     canvas = _viewbox(doc)
@@ -402,7 +420,9 @@ def audit_document(
                         text_box[0] + text_box[2],
                         text_box[1] + text_box[3],
                     )
-                    text_rects.append((str(node_id) if node_id else "", rect))
+                    text_rects.append(
+                        (str(node_id) if node_id else "", rect, _bubble_owner(element))
+                    )
                     if canvas is not None and not _inside_canvas(rect, canvas, tolerance):
                         errors.append(
                             Finding(
@@ -461,11 +481,14 @@ def audit_document(
 
     animation_count = _motion_findings(doc, errors, warnings)
 
-    for i, (a_id, a_rect) in enumerate(text_rects):
-        for b_id, b_rect in text_rects[i + 1 :]:
+    for i, (a_id, a_rect, a_owner) in enumerate(text_rects):
+        for b_id, b_rect, b_owner in text_rects[i + 1 :]:
+            # Different bubbles are never visible together; only one popup shows at a time.
+            if (a_owner or b_owner) and a_owner != b_owner:
+                continue
             if _overlap(a_rect, b_rect):
                 errors.append(Finding("text-collision", a_id, f"text {a_id} overlaps text {b_id}"))
-    for text_id, text_rect in text_rects:
+    for text_id, text_rect, _owner in text_rects:
         for shape_id, shape_rect in shape_rects:
             if _overlap(text_rect, shape_rect):
                 warnings.append(
@@ -476,9 +499,63 @@ def audit_document(
                     )
                 )
 
+    interactive_hotspots: dict[str, str] = {}
+    interactive_bubbles: list[tuple[str, str, Any]] = []
+    for element in doc.svg.iter():
+        label = getattr(element, "label", None)
+        if not isinstance(label, str):
+            continue
+        if label.startswith("hotspot-"):
+            key = label[len("hotspot-") :]
+            if key in interactive_hotspots:
+                warnings.append(
+                    Finding(
+                        "interactive-duplicate-hotspot",
+                        str(element.get_id()),
+                        f"duplicate hotspot-{key} label",
+                    )
+                )
+            interactive_hotspots[key] = str(element.get_id())
+        elif label.startswith("bubble-"):
+            interactive_bubbles.append((label[len("bubble-") :], str(element.get_id()), element))
+    for key, bubble_id, bubble in interactive_bubbles:
+        if key not in interactive_hotspots:
+            warnings.append(
+                Finding(
+                    "interactive-hotspot-missing",
+                    bubble_id,
+                    f"bubble-{key} has no matching hotspot-{key}",
+                )
+            )
+            continue
+        node = bubble.getparent()
+        nested = False
+        while node is not None:
+            label = getattr(node, "label", None)
+            if label == f"hotspot-{key}":
+                nested = True
+                break
+            node = node.getparent()
+        if not nested:
+            warnings.append(
+                Finding(
+                    "interactive-bubble-not-nested",
+                    bubble_id,
+                    f"bubble-{key} is not nested inside hotspot-{key}; the popup closes while the "
+                    "pointer crosses from marker to popup",
+                )
+            )
+
     if mediawiki:
         serialized = doc.to_svg()
-        for issue in validate_svg_text(serialized):
+        policy = policy_from_settings(
+            get_settings(),
+            allowlist=allowlist,
+            no_remote_content=no_remote_content,
+            site_origin=site_origin,
+            path_restrictions=path_restrictions,
+        )
+        for issue in validate_svg_text(serialized, policy=policy):
             target = errors if issue.severity == "error" else warnings
             target.append(Finding(issue.code, None, issue.message))
         size = len(serialized.encode("utf-8"))

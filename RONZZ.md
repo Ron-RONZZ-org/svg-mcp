@@ -46,6 +46,20 @@ fork adds:
   CSS transform tracks emit their resolved `transform-origin`/`transform-box` into every
   keyframe stop (the audit's `motion-css-origin` guards it). Design: [`docs/motion.md`](docs/motion.md).
 
+- **Remote content policy** — `audit_document`, `validate_svg` and the render previews share
+  one URL policy (`urlpolicy.py`): fragments + embedded raster data URIs always; root-relative
+  and relative paths are same-origin automatically; absolute URLs matching `site_origin`
+  (default `https://librescience.org`) or the configured `allowlist` (origins or URL prefixes)
+  are allowed; optional `path_restrictions`; `no_remote_content=true`
+  (`SVG_MCP_NO_REMOTE_CONTENT`) disables every remote reference. Preview renders fetch allowed
+  refs (timeout + byte cap + cache) so referenced File: SVGs are visible in `render_document`.
+- **Interactive SVG tools** — `add_hotspot` (``inkscape:label="hotspot-<key>"`` marker with
+  hit bridge + pulse), `add_bubble` (nested ``bubble-<key>`` card with auto-wrapped bullets,
+  hover/focus CSS, optional allowed-origin ``<image href>`` diagram slot), `add_popup_tour`
+  (staggered `m-tour-bubble-<key>` tracks) and `add_svg_embed` (``<image href>`` only). The
+  audit ignores cross-bubble text overlaps and warns unparented/missing hotspot pairs. See
+  [`docs/interactive.md`](docs/interactive.md).
+
 ## Upstream
 
 `origin` (Forgejo) is the source of truth; `github` is a mirror for CI and upstream PRs. The

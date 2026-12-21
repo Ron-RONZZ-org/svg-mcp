@@ -72,6 +72,10 @@ from .model.handles import NodeRef
 from .ops.attribution import add_attribution as _add_attribution
 from .ops.audit import audit_document as _audit_document
 from .ops.background import set_background as _set_background
+from .ops.interactive import add_bubble as _add_bubble
+from .ops.interactive import add_hotspot as _add_hotspot
+from .ops.interactive import add_popup_tour as _add_popup_tour
+from .ops.interactive import add_svg_embed as _add_svg_embed
 from .ops.labels import add_labels as _add_labels
 from .ops.loads import add_loads as _add_loads
 from .ops.math import add_math as _add_math
@@ -110,6 +114,7 @@ from .query.inspect import Geometry as _Geometry
 from .query.inspect import ShapeParams as _ShapeParams
 from .query.inspect import TransformEntry as _TransformEntry
 from .query.outline import OutlineNode
+from .remote import inline_remote_images as _inline_remote_images
 from .render import (
     SUPPORTED_FORMATS,
     available_backends,
@@ -131,6 +136,7 @@ from .typeset import is_bold as _is_bold
 from .typeset import list_font_families as _list_font_families
 from .typeset import measure_text as _measure_text
 from .typeset import parse_font_size as _parse_font_size
+from .urlpolicy import policy_from_settings as _policy_from_settings
 from .validate import validate_svg_result as _validate_svg_result
 
 
@@ -3596,6 +3602,196 @@ def add_image(
     return _placed(doc, ref)
 
 
+# --- interactive SVG figures ({{#interactive-svg:}}) ------------------------
+
+
+@tool
+@emits_change
+def add_hotspot(
+    *,
+    document_id: str,
+    key: str,
+    x: float,
+    y: float,
+    number: str | int,
+    disc_radius: float = 22.0,
+    ring_radius: float = 31.0,
+    hit_radius: float | None = None,
+    color: str = "#f4f9fd",
+    fill: str = "#0f2230",
+    number_size: float = 36.0,
+    pulse: bool = True,
+    pulse_duration: float = 1.8,
+    pulse_delay: float = 0.0,
+    parent: str | None = None,
+) -> dict[str, Any]:
+    """Add a numbered interactive hotspot (``inkscape:label="hotspot-<key>"``).
+
+    Creates the disc, number, ring, an invisible hit bridge and (when ``pulse``) a repeating
+    ring opacity animation. The InteractiveSvg extension wires hover/focus/tap from the label.
+
+    Returns:
+        The hotspot group handle, key and child ids.
+    """
+    return _add_hotspot(
+        _doc(document_id),
+        key=key,
+        x=x,
+        y=y,
+        number=number,
+        disc_radius=disc_radius,
+        ring_radius=ring_radius,
+        hit_radius=hit_radius,
+        color=color,
+        fill=fill,
+        number_size=number_size,
+        pulse=pulse,
+        pulse_duration=pulse_duration,
+        pulse_delay=pulse_delay,
+        parent=parent,
+    )
+
+
+@tool
+@emits_change
+def add_bubble(
+    *,
+    document_id: str,
+    hotspot: str,
+    title: str,
+    bullets: list[str] | None = None,
+    key: str | None = None,
+    width: float | None = None,
+    font_size: float = 25.0,
+    title_size: float = 36.0,
+    padding: float = 26.0,
+    line_height: float | None = None,
+    bullet_gap: float | None = None,
+    color: str = "#f4f9fd",
+    fill: str = "#0f2230",
+    opacity: float = 0.96,
+    stroke_width: float = 2.0,
+    side: Literal["auto", "E", "W", "S", "N"] = "auto",
+    x: float | None = None,
+    y: float | None = None,
+    margin: float = 16.0,
+    diagram: dict[str, Any] | None = None,
+    allowlist: list[str] | None = None,
+) -> dict[str, Any]:
+    """Add a hover-persistent popup bubble nested inside a hotspot.
+
+    The bubble group is labelled ``inscape:label="bubble-<key>"`` and placed inside its
+    ``hotspot-<key>`` group, so moving the pointer from marker to popup keeps it open. The
+    document stylesheet receives the matching hover/focus/active-key rules automatically.
+
+    Args:
+        hotspot: The hotspot key, name or id.
+        title: Bubble title.
+        bullets: Bullet-point strings (wrapped with real font metrics).
+        key: Bubble key; defaults to the hotspot key.
+        width: Card width in user units (default 500).
+        side: Which side of the marker to attach the card to; ``auto`` fits it in the canvas.
+        x, y: Optional explicit card top-left (overrides side).
+        diagram: Optional ``{href, height, width?, gap?, frame?, frame_radius?,
+            preserve_aspect_ratio?}``. ``href`` MUST be an allowed-origin URL (root-relative
+            File: reference or allowlisted origin) and is emitted as an ``<image href>`` only.
+        allowlist: Extra trusted origins / URL prefixes for validating ``diagram.href``.
+
+    Returns:
+        Bubble handle, key, card box, child ids and the diagram record.
+    """
+    return _add_bubble(
+        _doc(document_id),
+        hotspot=hotspot,
+        title=title,
+        bullets=bullets,
+        key=key,
+        width=width,
+        font_size=font_size,
+        title_size=title_size,
+        padding=padding,
+        line_height=line_height,
+        bullet_gap=bullet_gap,
+        color=color,
+        fill=fill,
+        opacity=opacity,
+        stroke_width=stroke_width,
+        side=side,
+        x=x,
+        y=y,
+        margin=margin,
+        diagram=diagram,
+        allowlist=allowlist,
+    )
+
+
+@tool
+@emits_change
+def add_popup_tour(
+    *,
+    document_id: str,
+    keys: list[str] | None = None,
+    duration: float = 12.0,
+    easing: str = "ease-in-out",
+) -> list[dict[str, Any]]:
+    """Animate the bubbles in a staggered auto-tour (raw-SVG playback; stopped in inline embeds).
+
+    Track names contain ``tour`` (``m-tour-bubble-<key>``), which the InteractiveSvg extension
+    stops when it inlines the figure; the exported SVG still plays the tour when opened raw.
+
+    Returns:
+        One ``{key, id, name}`` entry per bubble.
+    """
+    return _add_popup_tour(_doc(document_id), keys=keys, duration=duration, easing=easing)
+
+
+@tool
+@emits_change
+def add_svg_embed(
+    *,
+    document_id: str,
+    href: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    parent: str | None = None,
+    name: str | None = None,
+    preserve_aspect_ratio: str = "xMidYMid meet",
+    frame: bool = False,
+    frame_radius: float = 5.0,
+    color: str = "#f4f9fd",
+    stroke_width: float = 1.5,
+    allowlist: list[str] | None = None,
+) -> dict[str, Any]:
+    """Place a diagram as ``<image href="...">`` with an allowed-origin URL (no inlining).
+
+    Args:
+        href: Root-relative same-origin path (e.g. ``/wiki/Special:Redirect/file/Diagram.svg``)
+            or an allowlisted absolute URL. Data URIs and local paths are rejected.
+        frame: Draw a matching border rect around the image.
+
+    Returns:
+        The image node handle, optional frame id and the stored href.
+    """
+    return _add_svg_embed(
+        _doc(document_id),
+        href=href,
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        parent=parent,
+        name=name,
+        preserve_aspect_ratio=preserve_aspect_ratio,
+        frame=frame,
+        frame_radius=frame_radius,
+        color=color,
+        stroke_width=stroke_width,
+        allowlist=allowlist,
+    )
+
+
 # --- resources: named styles, gradients, clip/mask, filters ----------------
 
 
@@ -6900,6 +7096,7 @@ def render_document(
     backend: str | None = None,
     path: str | None = None,
     at: float | None = None,
+    no_remote_content: bool | None = None,
 ) -> list[str | MCPImage]:
     """Render a document to a raster image so you can SEE the current result and iterate.
 
@@ -6927,6 +7124,15 @@ def render_document(
         svg = _export_svg(doc)
     else:
         svg, notes = _bake_motion(doc, at)
+    policy = _policy_from_settings(_get_settings(), no_remote_content=no_remote_content)
+    if not policy.no_remote_content:
+        svg, remote_notes = _inline_remote_images(
+            svg,
+            policy,
+            timeout=_get_settings().remote_fetch_timeout_s,
+            max_bytes=_get_settings().remote_max_bytes,
+        )
+        notes.extend(note for note in remote_notes if note not in notes)
     renderer = get_renderer(backend)
     result = renderer.render(RenderRequest(svg=svg, scale=scale, background=background))
     feedback = build_feedback(result)
@@ -7117,15 +7323,29 @@ def _filmstrip_summary(times: list[float], notes: list[str]) -> str:
 
 
 def _filmstrip_png(
-    doc: Document, *, frames: int, width: int | None, backend: str | None
+    doc: Document,
+    *,
+    frames: int,
+    width: int | None,
+    backend: str | None,
+    no_remote_content: bool | None = None,
 ) -> tuple[bytes, int, int, list[float], list[str]]:
     times = _frame_times(doc, frames)
     renderer = get_renderer(backend)
+    policy = _policy_from_settings(_get_settings(), no_remote_content=no_remote_content)
     pngs: list[bytes] = []
     notes: list[str] = []
     for time in times:
         svg, frame_notes = _bake_motion(doc, time)
         notes.extend(note for note in frame_notes if note not in notes)
+        if not policy.no_remote_content:
+            svg, remote_notes = _inline_remote_images(
+                svg,
+                policy,
+                timeout=_get_settings().remote_fetch_timeout_s,
+                max_bytes=_get_settings().remote_max_bytes,
+            )
+            notes.extend(note for note in remote_notes if note not in notes)
         pngs.append(renderer.render(RenderRequest(svg=svg, width=width)).png)
     png, strip_width, strip_height = _compose_frames(pngs, [f"t={time:.2f}s" for time in times])
     return png, strip_width, strip_height, times, notes
@@ -7139,6 +7359,7 @@ def render_filmstrip(
     width: int | None = None,
     backend: str | None = None,
     path: str | None = None,
+    no_remote_content: bool | None = None,
 ) -> list[str | MCPImage]:
     """Render N frozen frames of the animation side by side, so you can SEE the motion.
 
@@ -7157,7 +7378,11 @@ def render_filmstrip(
     """
     doc = _doc(document_id)
     png, strip_width, strip_height, times, notes = _filmstrip_png(
-        doc, frames=frames, width=width, backend=backend
+        doc,
+        frames=frames,
+        width=width,
+        backend=backend,
+        no_remote_content=no_remote_content,
     )
     summary = _filmstrip_summary(times, notes)
     if path is not None:
@@ -7181,6 +7406,7 @@ def render_svg(
     height: int | None = None,
     background: str | None = None,
     backend: str | None = None,
+    no_remote_content: bool | None = None,
 ) -> list[str | MCPImage]:
     """Rasterize a raw SVG string directly, without creating a document.
 
@@ -7197,12 +7423,24 @@ def render_svg(
     Returns:
         A short text summary plus the rendered PNG image (base64).
     """
+    notes: list[str] = []
+    policy = _policy_from_settings(_get_settings(), no_remote_content=no_remote_content)
+    if not policy.no_remote_content:
+        svg, notes = _inline_remote_images(
+            svg,
+            policy,
+            timeout=_get_settings().remote_fetch_timeout_s,
+            max_bytes=_get_settings().remote_max_bytes,
+        )
     renderer = get_renderer(backend)
     result = renderer.render(
         RenderRequest(svg=svg, scale=scale, width=width, height=height, background=background)
     )
     feedback = build_feedback(result)
-    return [feedback.summary, feedback.image]
+    summary = feedback.summary
+    if notes:
+        summary = f"{summary}; " + "; ".join(notes)
+    return [summary, feedback.image]
 
 
 @profile_tool  # touches no session state: no session_id
@@ -7621,25 +7859,58 @@ def audit_document(
     document_id: str,
     mediawiki: bool = True,
     font_tiers: list[float] | None = None,
+    allowlist: list[str] | None = None,
+    no_remote_content: bool | None = None,
+    site_origin: str | None = None,
+    path_restrictions: list[str] | None = None,
 ) -> dict[str, object]:
     """Audit the document; every error is fatal before export/upload.
 
-    Checks canvas overflow, text collisions, text-over-artwork, hand-rolled math in ``<text>``,
-    font tiers (a warning when supplied), and the upload-safety rules from ``validate_svg``.
+    Checks canvas overflow, text collisions (cross-bubble text overlaps are ignored because
+    only one bubble shows at a time), text-over-artwork, hand-rolled math in ``<text>``, font
+    tiers (a warning when supplied), interactive hotspot/bubble nesting (warnings), and the
+    upload-safety rules from ``validate_svg`` under the content-URL policy.
+
+    Args:
+        allowlist: Extra trusted origins / URL prefixes for remote content (overrides config).
+        no_remote_content: When true, reject every remote reference (only fragments and
+            embedded raster data URIs remain).
+        site_origin: Publication origin treated as same-origin (default from settings).
+        path_restrictions: Optional path-prefix restrictions for remote URLs.
 
     Returns:
         ``{ok, errors, warnings, metrics}``.
     """
-    return _audit_document(_doc(document_id), mediawiki=mediawiki, font_tiers=font_tiers)
+    return _audit_document(
+        _doc(document_id),
+        mediawiki=mediawiki,
+        font_tiers=font_tiers,
+        allowlist=allowlist,
+        no_remote_content=no_remote_content,
+        site_origin=site_origin,
+        path_restrictions=path_restrictions,
+    )
 
 
 @profile_tool
-def validate_svg(*, svg: str | None = None, path: str | None = None) -> dict[str, object]:
+def validate_svg(
+    *,
+    svg: str | None = None,
+    path: str | None = None,
+    allowlist: list[str] | None = None,
+    no_remote_content: bool | None = None,
+    site_origin: str | None = None,
+    path_restrictions: list[str] | None = None,
+) -> dict[str, object]:
     """Report upload-unsafe constructs in a serialized SVG.
 
     Args:
         svg: Complete SVG source (inline).
         path: A file inside a configured read directory (instead of ``svg``).
+        allowlist: Extra trusted origins / URL prefixes for remote content (overrides config).
+        no_remote_content: When true, reject every remote reference.
+        site_origin: Publication origin treated as same-origin (default from settings).
+        path_restrictions: Optional path-prefix restrictions for remote URLs.
 
     Returns:
         ``{ok, errors, warnings}`` — errors are the constructs MediaWiki refuses.
@@ -7649,7 +7920,14 @@ def validate_svg(*, svg: str | None = None, path: str | None = None) -> dict[str
     if path is not None:
         svg = _fs.resolve_read(path, tuple(_get_settings().read_dirs)).read_text(encoding="utf-8")
     assert svg is not None
-    return _validate_svg_result(svg)
+    policy = _policy_from_settings(
+        _get_settings(),
+        allowlist=allowlist,
+        no_remote_content=no_remote_content,
+        site_origin=site_origin,
+        path_restrictions=path_restrictions,
+    )
+    return _validate_svg_result(svg, policy=policy)
 
 
 @tool

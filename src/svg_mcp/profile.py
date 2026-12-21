@@ -75,6 +75,11 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "add_labels",
         "add_callout",
         "add_legend",
+        # interactive figures
+        "add_hotspot",
+        "add_bubble",
+        "add_popup_tour",
+        "add_svg_embed",
         # text / math
         "measure_text",
         "text_to_path",
@@ -115,6 +120,9 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   call `reflow_layout`; override a node with `edit_section` / `pin_node` instead of coordinates.
 - `audit_document` after building: every error is fatal (canvas overflow, text collisions,
   hand-rolled math, upload-unsafe content); fix and re-audit.
+- Interactive popups: `add_hotspot` + `add_bubble` (nested bubble, auto bullets, optional
+  allowed-origin diagram via `<image href>`), optional `add_popup_tour`; `add_svg_embed` places a
+  referenced SVG File as `<image href>`. Never inline diagram paths.
 - `render_document` to see it, iterate, then `export_svg(path=...)` and `validate_svg`.
 - `execute_code` may compute values, but the document is built with these tools.
 """

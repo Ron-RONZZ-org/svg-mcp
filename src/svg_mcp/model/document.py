@@ -9,6 +9,7 @@ changes internally.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -176,6 +177,43 @@ class Document:
         sheet.set_id(self._STYLESHEET_ID)
         return sheet
 
+    def interactive_css(self) -> str:
+        """Hover-persistence rules for the paired ``hotspot-<key>``/``bubble-<key>`` groups.
+
+        The InteractiveSvg extension emits the same pairing at runtime from its inlined copy;
+        this block makes raw-SVG hover work too and keeps the nested bubble hoverable while the
+        pointer is over its diagram. Generated from the live tree, so import/export round-trips
+        need no extra stamp.
+        """
+        hotspots: dict[str, str] = {}
+        bubbles: list[tuple[str, str]] = []
+        for element in self.svg.iter():
+            label = getattr(element, "label", None)
+            if not label or not isinstance(label, str):
+                continue
+            node_id = str(element.get_id() or "")
+            if not node_id:
+                continue
+            if label.startswith("hotspot-"):
+                hotspots[label[len("hotspot-") :]] = node_id
+            elif label.startswith("bubble-"):
+                bubbles.append((label[len("bubble-") :], node_id))
+        if not bubbles:
+            return ""
+        lines = ["/* svg-mcp-interactive:start */"]
+        for key, bubble_id in bubbles:
+            hotspot_id = hotspots.get(key)
+            lines.append(f"#{bubble_id} {{ pointer-events: none; }}")
+            if hotspot_id:
+                escaped = key.replace("\\", "\\\\").replace('"', '\\"')
+                lines.append(
+                    f"#{hotspot_id}:hover #{bubble_id}, #{hotspot_id}:focus-within #{bubble_id}, "
+                    f'.isvg-svg[data-interactive-active="{escaped}"] #{bubble_id} '
+                    "{ pointer-events: auto; opacity: 1 !important; }"
+                )
+        lines.append("/* svg-mcp-interactive:end */")
+        return "\n".join(lines)
+
     def motion_css(self) -> str:
         """Motion's ``@keyframes`` block, with each transform anchor resolved from its node."""
         return self.motion.css(self._motion_origin)
@@ -207,6 +245,9 @@ class Document:
         motion = self.motion_css()
         if motion:
             blocks.append(motion)
+        interactive = self.interactive_css()
+        if interactive:
+            blocks.append(interactive)
         if not blocks:
             # A document that never used a style, a theme or motion keeps NO <style> element:
             # creating an empty sheet here would change every style-free export. One that
@@ -232,7 +273,14 @@ class Document:
         document = cls(tree.getroot())
         existing = document.svg.getElementById(cls._STYLESHEET_ID)
         if existing is not None:
-            document.imported_css = str(existing.text or "").strip()
+            imported = str(existing.text or "").strip()
+            imported = re.sub(
+                r"/\* svg-mcp-interactive:start \*/.*?/\* svg-mcp-interactive:end \*/\s*",
+                "",
+                imported,
+                flags=re.DOTALL,
+            )
+            document.imported_css = imported.strip()
         from .motion import restore as _restore_motion
 
         try:

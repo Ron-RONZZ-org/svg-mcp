@@ -15,6 +15,8 @@ from typing import Literal
 
 from lxml import etree
 
+from .urlpolicy import DEFAULT_SITE_ORIGIN, UrlPolicy, classify_content_uri
+
 Severity = Literal["error", "warning"]
 
 XLINK = "http://www.w3.org/1999/xlink"
@@ -47,7 +49,7 @@ def _href(element: etree._Element) -> str:
     return str(element.get("href") or element.get(f"{{{XLINK}}}href") or "")
 
 
-def _css_issues(css: str, code_prefix: str) -> list[Issue]:
+def _css_issues(css: str, code_prefix: str, policy: UrlPolicy | None = None) -> list[Issue]:
     issues: list[Issue] = []
     if _CSS_IMPORT.search(css):
         issues.append(Issue("error", f"{code_prefix}-import", "CSS @import is not allowed"))
@@ -55,18 +57,36 @@ def _css_issues(css: str, code_prefix: str) -> list[Issue]:
         target = match.group(1).strip()
         if target.startswith("data:font/"):
             continue
-        issues.append(
-            Issue(
-                "error",
-                f"{code_prefix}-external-url",
-                f"CSS url() points outside the document: {target}",
-            )
-        )
+        kind, reason = classify_content_uri(target, policy)
+        if kind == "reject":
+            message = f"CSS url() points outside the document: {target}"
+            if reason:
+                message = f"{message} ({reason})"
+            issues.append(Issue("error", f"{code_prefix}-external-url", message))
     return issues
 
 
-def validate_svg_text(svg: str) -> list[Issue]:
+def validate_svg_text(
+    svg: str,
+    *,
+    policy: UrlPolicy | None = None,
+    allowlist: list[str] | tuple[str, ...] | None = None,
+    no_remote_content: bool | None = None,
+    site_origin: str | None = None,
+    path_restrictions: list[str] | tuple[str, ...] | None = None,
+) -> list[Issue]:
     """Return every upload-safety issue in ``svg`` (empty means safe)."""
+    if policy is None and any(
+        value is not None
+        for value in (allowlist, no_remote_content, site_origin, path_restrictions)
+    ):
+        policy = UrlPolicy(
+            site_origin=site_origin if site_origin is not None else DEFAULT_SITE_ORIGIN,
+            allowlist=tuple(allowlist or ()),
+            path_restrictions=tuple(path_restrictions or ()),
+            no_remote_content=bool(no_remote_content),
+        )
+    effective = policy or UrlPolicy()
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
     try:
         root = etree.fromstring(svg.encode("utf-8"), parser=parser)
@@ -89,25 +109,37 @@ def validate_svg_text(svg: str) -> list[Issue]:
                 issues.append(
                     Issue("error", "event-handler", f'event handler "{local}" is not allowed')
                 )
-            if local in {"href", "xlink:href"}:
+            if local in {"href", "xlink:href", "src"}:
                 href = str(value).strip()
-                if (
-                    href
-                    and not href.startswith("#")
-                    and not _SAFE_IMAGE_DATA.match(href)
-                    and not (tag == "a" and _HTTP_HREF.match(href))
-                ):
-                    issues.append(
-                        Issue(
-                            "error",
-                            "external-href",
-                            f"{local} points outside the document: {href[:80]}",
+                if not href:
+                    continue
+                if tag == "a":
+                    # MediaWiki allows <a> links to http(s); relative links stay rejected.
+                    if not (
+                        href.startswith("#")
+                        or _SAFE_IMAGE_DATA.match(href)
+                        or _HTTP_HREF.match(href)
+                    ):
+                        issues.append(
+                            Issue(
+                                "error",
+                                "external-href",
+                                f"{local} points outside the document: {href[:80]}",
+                            )
                         )
-                    )
+                    continue
+                kind, reason = classify_content_uri(href, effective)
+                if kind == "reject" and not (
+                    tag == "image" and href.lower().startswith("data:image/svg+xml")
+                ):
+                    message = f"{local} points outside the document: {href[:80]}"
+                    if reason:
+                        message = f"{message} ({reason})"
+                    issues.append(Issue("error", "external-href", message))
             if local == "style":
-                issues.extend(_css_issues(str(value), "style"))
+                issues.extend(_css_issues(str(value), "style", effective))
         if tag == "style" and element.text:
-            issues.extend(_css_issues(element.text, "style-block"))
+            issues.extend(_css_issues(element.text, "style-block", effective))
         if tag == "use":
             issues.append(
                 Issue(
@@ -134,9 +166,24 @@ def validate_svg_text(svg: str) -> list[Issue]:
     return issues
 
 
-def validate_svg_result(svg: str) -> dict[str, object]:
+def validate_svg_result(
+    svg: str,
+    *,
+    policy: UrlPolicy | None = None,
+    allowlist: list[str] | tuple[str, ...] | None = None,
+    no_remote_content: bool | None = None,
+    site_origin: str | None = None,
+    path_restrictions: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, object]:
     """A tool-shaped result for :func:`validate_svg_text`."""
-    issues = validate_svg_text(svg)
+    issues = validate_svg_text(
+        svg,
+        policy=policy,
+        allowlist=allowlist,
+        no_remote_content=no_remote_content,
+        site_origin=site_origin,
+        path_restrictions=path_restrictions,
+    )
     errors = [issue for issue in issues if issue.severity == "error"]
     return {
         "ok": not errors,
