@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..config import get_settings
-from .base import Renderer, RenderError, RenderRequest, RenderResult
+from .base import Renderer, RenderError, RenderRequest, RenderResult, WriteDirError
 from .cairo import CairoRenderer
 from .export import SUPPORTED_FORMATS, export_bytes, rsvg_available, write_render_file
 from .feedback import Feedback, build_feedback, downscale_png
@@ -50,6 +50,7 @@ __all__ = [
     "RenderRequest",
     "RenderResult",
     "RenderError",
+    "WriteDirError",
     "Feedback",
     "build_feedback",
     "downscale_png",

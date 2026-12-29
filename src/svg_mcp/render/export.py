@@ -14,6 +14,7 @@ correctly and adds vector PDF/PS/EPS, so it is the faithful vector engine.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import shutil
 import subprocess
@@ -22,12 +23,35 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .base import RenderError, RenderRequest
+from .base import RenderError, RenderRequest, WriteDirError
 from .resvg_py import resvg_renderer
 
 _RASTER = ("png", "jpeg", "jpg", "webp")
 _VECTOR = ("pdf", "ps", "eps")
 SUPPORTED_FORMATS: tuple[str, ...] = (*_RASTER, *_VECTOR, "svg")
+
+
+def _write_refusal(target: Path, exc: OSError) -> str:
+    """Explain a failed write from its errno: the remedy differs per cause."""
+    code = exc.errno
+    if code == errno.ENOENT:
+        return (
+            "a path component of the destination does not exist. A configured write directory "
+            "that has vanished (a stale bind mount: its source directory was removed and "
+            "recreated) looks exactly like this — check the server's /health endpoint"
+        )
+    if code in (errno.EACCES, errno.EPERM):
+        return f"{target.parent} exists but the server is not allowed to write in it"
+    if code == errno.EROFS:
+        return "the destination is on a read-only filesystem"
+    if code == errno.ENOSPC:
+        return "the destination filesystem is full"
+    if code in (errno.ENOTDIR, errno.EEXIST):
+        return (
+            "a path component of the destination is not a directory "
+            "(a file stands where a directory is needed)"
+        )
+    return f"the parent {target.parent} exists but the write was refused"
 
 
 def rsvg_available() -> bool:
@@ -65,15 +89,18 @@ def write_render_file(path: Path, data: bytes) -> Path:
     except OSError as exc:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
-        reason = (
-            "directory does not exist"
-            if not target.parent.exists()
-            else f"the parent {target.parent} exists but the write was refused"
-        )
-        raise RenderError(
-            f"export could not write {target}: {exc}. {reason}. If this path is under a "
-            "sandbox or tmpfs, write inside the project directory instead."
+        raise WriteDirError(
+            f"could not write {target}: {exc}. {_write_refusal(target, exc)}."
         ) from exc
+    try:
+        written = target.stat().st_size
+    except OSError as exc:  # pragma: no cover - the rename just succeeded
+        raise WriteDirError(f"wrote {target} but it cannot be stat-ed afterwards: {exc}") from exc
+    if written != len(data):
+        raise WriteDirError(
+            f"wrote {target} but it holds {written} bytes instead of {len(data)}; "
+            "the destination did not keep the file"
+        )
     return target
 
 

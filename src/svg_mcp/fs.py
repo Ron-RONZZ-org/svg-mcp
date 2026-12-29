@@ -9,12 +9,68 @@ content is accepted — the safe default for a network service.
 
 from __future__ import annotations
 
+import errno
 import os
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from .model.errors import InvalidArgument
 
 PathRoots = tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WriteDirProbe:
+    """The result of probing one configured write directory."""
+
+    path: str
+    ok: bool
+    error: str | None = None
+
+    def as_dict(self) -> dict[str, object]:
+        return {"path": self.path, "ok": self.ok, "error": self.error}
+
+
+def probe_write_dir(directory: str) -> WriteDirProbe:
+    """Check that ``directory`` is a writable directory *right now* (create + remove a probe file).
+
+    A configured write directory is NEVER created when it is missing: a vanished bind mount
+    would otherwise be silently replaced by an empty directory in the server's own filesystem,
+    every write would appear to succeed, and the files would land where nothing reads them.
+    That failure mode (a container whose bind-mounted host directory was deleted and recreated)
+    looks exactly like this, so it is reported, not repaired.
+    """
+    path = Path(directory)
+    if not path.is_dir():
+        return WriteDirProbe(
+            directory,
+            False,
+            "not a directory" if path.exists() else "no such directory",
+        )
+    probe = path / f".svg-mcp-write-probe-{os.getpid()}-{os.urandom(4).hex()}"
+    try:
+        probe.write_bytes(b"")
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        if exc.errno == errno.ENOENT:
+            # The directory is in the path table yet nothing can be created in it: the classic
+            # signature of a bind mount whose source was deleted and recreated underneath.
+            detail += (
+                " — if this is a directory mounted from outside the server, the mount may be "
+                "stale (its source was removed and recreated); restart the container"
+            )
+        return WriteDirProbe(directory, False, detail)
+    try:
+        probe.unlink()
+    except OSError as exc:  # pragma: no cover - removal right after creation
+        return WriteDirProbe(directory, False, f"probe file could not be removed: {exc}")
+    return WriteDirProbe(directory, True)
+
+
+def probe_write_dirs(dirs: Sequence[str]) -> list[WriteDirProbe]:
+    """Probe every configured write directory (see :func:`probe_write_dir`)."""
+    return [probe_write_dir(directory) for directory in dirs]
 
 
 def _roots(entries: PathRoots) -> tuple[Path, ...]:

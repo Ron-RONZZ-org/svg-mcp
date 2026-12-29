@@ -8,6 +8,11 @@
 - `export_render(format, path)` writes a FILE: png/jpeg/webp (faithful raster via resvg),
   pdf/ps/eps (true vector via librsvg), or svg (source). `export_formats()` lists them and reports
   whether vector export is available. cairo is intentionally unused (it drops SVG filters).
+- A `path=` write (`export_svg`, `render_document`, `render_filmstrip`, `export_render`) fails
+  with a `WriteDirError` that names the filesystem cause (missing directory, permission,
+  read-only, a file where a directory is needed). "A path component does not exist" under a
+  configured write directory is a server-side mount problem — the server's `/health` answers
+  503 with the reason; report it rather than retrying.
 
 ## Resources (read-only svg:// context)
 

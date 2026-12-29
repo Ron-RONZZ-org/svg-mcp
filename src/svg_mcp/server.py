@@ -13,6 +13,7 @@ import functools
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from pathlib import Path
@@ -167,6 +168,8 @@ The full guide is the `svg-authoring` skill: read `skill://svg-authoring/SKILL.m
 mcp-combiner, `skill://svg-mcp/svg-authoring/SKILL.md`) before a non-trivial drawing. It
 indexes references for diagrams, charts, themes, styling, text, effects, editing and export.
 """
+
+logger = logging.getLogger(__name__)
 
 _PROFILE = _get_settings().profile
 _ALLOWED = _active_profile(_PROFILE)
@@ -1012,12 +1015,11 @@ def export_svg(*, document_id: str, path: str | None = None, include_svg: bool =
         when ``include_svg`` is true.
     """
     svg = _export_svg(_doc(document_id))
-    size = len(svg.encode("utf-8"))
+    data = svg.encode("utf-8")
+    size = len(data)
     target = None
     if path is not None:
-        target = _fs.resolve_write(path, tuple(_get_settings().write_dirs))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(svg, encoding="utf-8")
+        target = write_render_file(_fs.resolve_write(path, tuple(_get_settings().write_dirs)), data)
     if include_svg:
         return svg
     if target is not None:
@@ -7705,8 +7707,20 @@ def show_widget_view() -> str:
 
 @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
 async def health(_request: Request) -> JSONResponse:
-    """Liveness for container healthchecks and proxies. Unauthenticated: the inbound bearer
-    middleware exempts ``/health``, and this reveals nothing but that the server is up."""
+    """Liveness plus write-directory health, for container healthchecks and proxies.
+
+    Unauthenticated: the inbound bearer middleware exempts ``/health``, and it reveals nothing
+    but that the server is up and where it can still write. Every configured write directory is
+    probed (create + remove a file inside it), so a mount that went stale — its source removed
+    and recreated underneath a running container — answers **503** with the per-directory
+    reason instead of the server looking healthy while every export fails."""
+    probes = _fs.probe_write_dirs(_get_settings().write_dirs)
+    failed = [probe for probe in probes if not probe.ok]
+    if failed:
+        return JSONResponse(
+            {"status": "degraded", "write_dirs": [probe.as_dict() for probe in probes]},
+            status_code=503,
+        )
     return JSONResponse({"status": "ok"})
 
 
@@ -8128,6 +8142,13 @@ def main() -> None:
     transport = args.transport or settings.transport
     host = args.host or settings.host
     port = args.port if args.port is not None else settings.port
+
+    # Probe the configured write directories now: a bind mount that is missing or stale at
+    # start-up answers /health with 503 and is named here, rather than surfacing as a failed
+    # export on the first attempt to save a file.
+    for probe in _fs.probe_write_dirs(settings.write_dirs):
+        if not probe.ok:
+            logger.error("write directory %s is not writable: %s", probe.path, probe.error)
 
     # The preview server runs on daemon threads (so it never blocks exit), but its listening socket
     # should be released promptly on shutdown — both so a restart can rebind the port and so the

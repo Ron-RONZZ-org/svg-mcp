@@ -32,7 +32,10 @@ fork adds:
   carrying its construction parameters, so a re-import recognises the solid instead of seeing
   unrelated flattened paths.
 - **Filesystem confinement** — `SVG_MCP_READ_DIRS` / `SVG_MCP_WRITE_DIRS`; file paths are
-  disabled when unset.
+  disabled when unset. `/health` probes every write directory (create + remove a probe file)
+  and answers 503 when one refuses writes (a stale bind mount), the configured directories are
+  probed at start-up, a configured directory is never auto-created, and a failed write raises
+  `WriteDirError` naming the errno cause.
 - **Tool profiles** — `SVG_MCP_PROFILE=illustrator` registers a curated subset.
 - **The `house` theme** — Times-family type, ink outlines, flat fills; a `dark` variant and a
   canvas-relative `[type_scale]` (text/label/math size from `min(canvas)`, not a fixed px ramp).

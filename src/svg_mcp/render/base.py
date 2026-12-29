@@ -15,6 +15,16 @@ class RenderError(RuntimeError):
     """Raised when a backend cannot produce a raster (missing binary, bad SVG, timeout)."""
 
 
+class WriteDirError(RenderError):
+    """A file could not be written to a destination the caller asked for.
+
+    Separate from the other render failures because the cause and the remedy are filesystem
+    facts (missing directory, permission, a stale mount) rather than a rendering problem: the
+    message names the errno-specific reason and, for a vanished parent directory, points at
+    the server's ``/health`` endpoint.
+    """
+
+
 @dataclass(slots=True)
 class RenderRequest:
     """A single rasterization request.
