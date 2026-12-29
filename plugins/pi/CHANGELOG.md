@@ -29,6 +29,16 @@ released together under one version. The format follows
 - `motion-loop-jump` now compares sampled transforms semantically (rotation angles modulo a full
   turn), so a continuous spin `rotate(0deg)` → `rotate(360deg)` is no longer reported as a jump
   that should have used `direction="alternate"`.
+- `write_render_file` (used by `render_document`, `export_svg`, `export_render(path=…)`) now
+  creates missing parent directories with mode `0o775` and, when `SVG_MCP_WRITE_UID` /
+  `SVG_MCP_WRITE_GID` are set, chowns the created directories and the written file to that
+  owner. A root container writing into a shared export volume no longer leaves root-owned
+  session directories the host user cannot write beside (which broke preview hand-off).
+  Pre-existing ancestors are never re-owned.
+- `add_math` accepts the LaTeX abbreviations `\le` and `\ge` (normalised to the `\leq` /
+  `\geq` spellings matplotlib's mathtext knows; `\left` is untouched). A formula that still
+  fails to typeset now names matplotlib's mathtext, says only a restricted TeX subset is
+  supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
 - `add_arrow`, `add_arrows`, `edit_arrow` (tools): a straight arrow as ONE `<path>` node

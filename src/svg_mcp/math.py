@@ -8,6 +8,7 @@ y pointing down (SVG), so a caller places it with ``translate(x y)``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .model.errors import InvalidArgument
@@ -16,6 +17,14 @@ from .model.errors import InvalidArgument
 MAX_TEX_CHARS = 2000
 #: mathtext's font set; STIX is Times-like and matches the house serif.
 MATH_FONTSET = "stix"
+#: Where the restricted TeX subset this server typesets is documented.
+MATHTEXT_DOCS = "https://matplotlib.org/stable/users/explain/text/mathtext.html"
+#: LaTeX abbreviations mathtext does not know, rewritten to the spellings it does. The
+#: negative lookahead keeps ``\\left`` / ``\\geq`` / ``\\lefteqn`` intact.
+_TEX_ALIASES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\\le(?![A-Za-z])"), r"\\leq"),
+    (re.compile(r"\\ge(?![A-Za-z])"), r"\\geq"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +60,13 @@ def _strip_delimiters(tex: str) -> str:
     return text
 
 
+def _normalise_aliases(formula: str) -> str:
+    """Rewrite the common LaTeX abbreviations mathtext rejects to its own spellings."""
+    for pattern, replacement in _TEX_ALIASES:
+        formula = pattern.sub(replacement, formula)
+    return formula
+
+
 def _path_to_svg_d(vertices: list[tuple[float, float]], codes: list[int]) -> str:
     parts: list[str] = []
     i = 0
@@ -84,7 +100,7 @@ def math_path(tex: str, size: float, *, fontset: str = MATH_FONTSET) -> MathPath
     """Render ``tex`` to a path-only fragment at ``size`` user units."""
     if size <= 0:
         raise InvalidArgument(f"size must be positive (got {size})")
-    formula = _strip_delimiters(tex)
+    formula = _normalise_aliases(_strip_delimiters(tex))
 
     try:
         import matplotlib
@@ -107,7 +123,11 @@ def math_path(tex: str, size: float, *, fontset: str = MATH_FONTSET) -> MathPath
             usetex=False,
         )
     except Exception as exc:
-        raise InvalidArgument(f"could not typeset the formula: {exc}") from exc
+        raise InvalidArgument(
+            "could not typeset the formula — this server typesets with matplotlib's mathtext, "
+            "which supports only a restricted TeX subset "
+            f"(see {MATHTEXT_DOCS}): {exc}"
+        ) from exc
 
     vertices = [(float(x), float(y)) for x, y in text_path.vertices]
     codes = [int(code) for code in text_path.codes]

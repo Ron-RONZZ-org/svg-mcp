@@ -66,11 +66,21 @@ def write_render_file(path: Path, data: bytes) -> Path:
     target, and fsyncs the parent directory entry before returning — so a reader (or a watcher
     pipeline) never observes a torn or half-old file, and the call returning means the bytes
     are durably on disk.
+
+    Directories created for the target get mode 0o775, and when ``SVG_MCP_WRITE_UID`` /
+    ``SVG_MCP_WRITE_GID`` are configured the created directories and the file are chowned to
+    that owner — so a root container writing into a shared volume leaves files the host user
+    can still write beside.
     """
+    from ..config import get_settings  # noqa: PLC0415 — settings are read lazily, as in main()
+    from ..fs import apply_owner, create_parent_dirs  # noqa: PLC0415 — avoids an import cycle
+
+    settings = get_settings()
+    uid, gid = settings.write_uid, settings.write_gid
     target = path.resolve()
     tmp = target.with_name(f".{target.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}")
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        create_parent_dirs(target, uid=uid, gid=gid)
         with open(tmp, "wb") as fh:
             fh.write(data)
             fh.flush()
@@ -91,6 +101,12 @@ def write_render_file(path: Path, data: bytes) -> Path:
             tmp.unlink(missing_ok=True)
         raise WriteDirError(
             f"could not write {target}: {exc}. {_write_refusal(target, exc)}."
+        ) from exc
+    try:
+        apply_owner(target, uid=uid, gid=gid)
+    except OSError as exc:
+        raise WriteDirError(
+            f"wrote {target} but could not set its owner to {uid}:{gid}: {exc}"
         ) from exc
     try:
         written = target.stat().st_size

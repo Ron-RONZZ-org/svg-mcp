@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from svg_mcp.fs import resolve_read, resolve_write
@@ -36,3 +38,43 @@ def test_profiles() -> None:
     assert {"delete_node", "delete_nodes", "edit_text", "restyle"} <= set(allowed)
     with pytest.raises(ValueError):
         active_profile("nope")
+
+
+def test_write_render_file_applies_the_configured_write_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    from svg_mcp import config as _config
+    from svg_mcp.render.export import write_render_file
+
+    root = tmp_path_factory.mktemp("owned")
+    settings = _config.Settings(write_uid=os.getuid(), write_gid=os.getgid())
+    monkeypatch.setattr(_config, "get_settings", lambda: settings)
+
+    target = root / "session" / "nested" / "out.svg"
+    write_render_file(target, b"<svg/>")
+
+    assert target.read_bytes() == b"<svg/>"
+    for created in (target.parent.parent, target.parent, target):
+        st = created.stat()
+        assert (st.st_uid, st.st_gid) == (os.getuid(), os.getgid())
+    assert (target.parent.stat().st_mode & 0o777) == 0o775
+    assert (target.parent.parent.stat().st_mode & 0o777) == 0o775
+    # a pre-existing ancestor is left as it was
+    assert (root.stat().st_mode & 0o777) == 0o700
+
+
+def test_write_owner_is_a_no_op_when_unset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from pathlib import Path
+
+    from svg_mcp import config as _config
+    from svg_mcp.render.export import write_render_file
+
+    settings = _config.Settings()
+    monkeypatch.setattr(_config, "get_settings", lambda: settings)
+    target = Path(str(tmp_path)) / "session" / "out.svg"
+    write_render_file(target, b"<svg/>")
+    assert target.read_bytes() == b"<svg/>"
+    assert (target.parent.stat().st_mode & 0o777) == 0o775

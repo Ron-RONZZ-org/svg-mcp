@@ -80,3 +80,22 @@ def test_add_math_rejects_an_unknown_anchor() -> None:
     doc = Document.create(400, 200)
     with pytest.raises(InvalidArgument, match="anchor must be"):
         add_math(doc, tex="r", x=50.0, y=100.0, size=30.0, anchor="top")  # type: ignore[arg-type]
+
+
+def test_le_and_ge_aliases_are_typeset_as_their_mathtext_spellings() -> None:
+    assert math_path(r"x \le y", 16.0).d == math_path(r"x \leq y", 16.0).d
+    assert math_path(r"x \ge y", 16.0).d == math_path(r"x \geq y", 16.0).d
+    # the alias rewrite must not touch commands that merely start with \le/\ge
+    assert math_path(r"\left(\frac{a}{b}\right)", 16.0).d
+    assert math_path(r"\leq", 16.0).d == math_path(r"\le", 16.0).d
+
+
+def test_unknown_command_names_mathtext_and_the_docs() -> None:
+    from svg_mcp.model.errors import InvalidArgument
+
+    with pytest.raises(InvalidArgument) as excinfo:
+        math_path(r"\notacommand{x}", 16.0)
+    message = str(excinfo.value)
+    assert "matplotlib's mathtext" in message
+    assert "restricted TeX subset" in message
+    assert "https://matplotlib.org/stable/users/explain/text/mathtext.html" in message

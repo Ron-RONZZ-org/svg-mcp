@@ -149,6 +149,15 @@ class Settings(BaseSettings):
     """Directories a tool may write a file to (``export_svg(path=...)``,
     ``render_document(path=...)``). Empty disables file writes."""
 
+    write_uid: int | None = None
+    """Owner uid applied to directories and files this server creates under ``write_dirs``
+    (``SVG_MCP_WRITE_UID``). None leaves the process owner — set it when the server runs as root
+    in a container and another account reads the shared export directory."""
+
+    write_gid: int | None = None
+    """Group gid applied alongside ``write_uid`` (``SVG_MCP_WRITE_GID``). None leaves the
+    process group."""
+
     @field_validator("read_dirs", "write_dirs", mode="before")
     @classmethod
     def _split_path_dirs(cls, value: object) -> object:
@@ -156,6 +165,15 @@ class Settings(BaseSettings):
             from .fs import split_dirs  # noqa: PLC0415 — avoids a config/fs import cycle
 
             return split_dirs(value)
+        return value
+
+    @field_validator("write_uid", "write_gid", mode="before")
+    @classmethod
+    def _empty_write_owner(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     # --- remote content policy ----------------------------------------------

@@ -9,6 +9,7 @@ content is accepted — the safe default for a network service.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 from collections.abc import Sequence
@@ -71,6 +72,42 @@ def probe_write_dir(directory: str) -> WriteDirProbe:
 def probe_write_dirs(dirs: Sequence[str]) -> list[WriteDirProbe]:
     """Probe every configured write directory (see :func:`probe_write_dir`)."""
     return [probe_write_dir(directory) for directory in dirs]
+
+
+def apply_owner(path: Path, *, uid: int | None = None, gid: int | None = None) -> None:
+    """Chown ``path`` to the configured write owner; a no-op when neither id is set."""
+    if uid is None and gid is None:
+        return
+    os.chown(path, -1 if uid is None else uid, -1 if gid is None else gid)
+
+
+def create_parent_dirs(
+    target: Path, *, uid: int | None = None, gid: int | None = None
+) -> list[Path]:
+    """Create the missing ancestors of ``target`` (mode 0o775) and optionally chown them.
+
+    Returns the directories this call created, shallowest first. Pre-existing ancestors are
+    never touched — only the chain created here receives the configured owner, so a write root
+    owned by another account cannot be re-owned by a write.
+    """
+    missing: list[Path] = []
+    parent = target.parent
+    while not parent.exists():
+        missing.append(parent)
+        if parent.parent == parent:
+            break
+        parent = parent.parent
+    created: list[Path] = []
+    for directory in reversed(missing):
+        try:
+            directory.mkdir(mode=0o775)
+        except FileExistsError:  # another writer raced us; treat it as pre-existing
+            continue
+        with contextlib.suppress(OSError):
+            os.chmod(directory, 0o775)  # the process umask would otherwise narrow the mode
+        apply_owner(directory, uid=uid, gid=gid)
+        created.append(directory)
+    return created
 
 
 def _roots(entries: PathRoots) -> tuple[Path, ...]:
