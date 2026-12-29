@@ -14,6 +14,9 @@ fork adds:
   stamped with `data-math-spec` (source TeX + size) and an `aria-label` so a re-import can tell it
   from a plain path.
 - **`add_labels`** — real `measure_text` metrics, collision-aware placement, leader lines.
+- **`add_arrow` / `add_arrows` / `edit_arrow`** — a straight arrow as one `<path>` (shaft +
+  filled head in one node, head proportional to the stroke width, parameters stored in
+  `data-arrow-spec` so `edit_arrow` re-aims it); the bulk form is atomic.
 - **`add_attribution`** — the artwork's built-in credit line at centre-bottom, with two
   `<a>` links (the File: page and the licence deed). The caller supplies the author and
   licence (no organisation-specific defaults); `source_line` and `lead` cover a completely

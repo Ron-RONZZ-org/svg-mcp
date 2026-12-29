@@ -24,6 +24,7 @@ from ..typeset import parse_font_size
 from ..urlpolicy import policy_from_settings
 from ..validate import validate_svg_text
 from .motion_sample import bake_tree, frame_times, parse_transform, sample_properties
+from .typography import canvas_scale_size
 
 Rect = tuple[float, float, float, float]
 
@@ -546,6 +547,8 @@ def audit_document(
                 )
             )
 
+    warnings.extend(_credit_size_findings(doc))
+
     if mediawiki:
         serialized = doc.to_svg()
         policy = policy_from_settings(
@@ -581,3 +584,32 @@ def audit_document(
             "canvas": {"width": canvas[2], "height": canvas[3]} if canvas else None,
         },
     }
+
+
+def _credit_size_findings(doc: Document) -> list[Finding]:
+    """Warn when the built-in credit is set to a size other than the theme's caption size.
+
+    The credit is a caption: a credit shrunk to fit a narrow canvas reads as a different rank
+    of text from the figure's captions. The fix belongs to the canvas (widen it) or to
+    ``add_attribution(keep_size=True)``, not to the glyph size.
+    """
+    caption = canvas_scale_size(doc, "caption", "caption")
+    if not caption:
+        return []  # no canvas-relative caption scale to compare with (icon-scale or unthemed)
+    findings: list[Finding] = []
+    for element in doc.svg.iter():
+        if element.get("data-attribution") != "1" or _local(element.tag) not in _TEXT_TAGS:
+            continue
+        size = parse_font_size(_style_of(element).get("font-size"), 0.0)
+        if size and abs(size - caption) > max(0.01, caption * 0.02):
+            node_id = element.get("id")
+            findings.append(
+                Finding(
+                    "credit-size",
+                    str(node_id) if node_id else None,
+                    f"the attribution credit is {size:g}px but the caption size is {caption:g}px; "
+                    "a credit should be the caption size — widen the canvas rather than shrinking "
+                    "the credit (add_attribution(keep_size=True) refuses the shrink)",
+                )
+            )
+    return findings

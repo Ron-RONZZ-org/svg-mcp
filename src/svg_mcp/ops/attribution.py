@@ -9,6 +9,7 @@ the audit's collision checks.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from lxml import etree
 
@@ -43,6 +44,7 @@ def add_attribution(
     source_line: str | None = None,
     margin: float | None = None,
     name: str = "attribution",
+    keep_size: bool = False,
 ) -> dict[str, object]:
     """Place the credited line at centre-bottom; replace any previous attribution block.
 
@@ -56,6 +58,9 @@ def add_attribution(
     The credit is one caption line with two links: the first wraps ``{lead} {author}`` and
     points at ``file_url``; the second wraps ``licence`` and points at ``licence_url``. It is
     measured against the canvas and shrunk to fit; a canvas too narrow to hold it is refused.
+    With ``keep_size=True`` it is NOT shrunk: a canvas too narrow for the credit at the theme's
+    caption size is refused instead, naming the width it would need (a credit that fits only by
+    going smaller than the figure's captions is a canvas that is too narrow).
     Links are inert when the wiki serves the SVG inside an ``<img>``; they work in the exported
     file.
     """
@@ -96,12 +101,21 @@ def add_attribution(
 
     source_lines = [line.strip() for line in (source_line or "").splitlines() if line.strip()]
     full_line = f"{credit_text}, {licence}."
-    size = _fitted_size(doc, full_line, source_lines, max_width=width - 2 * pad)
-    if size is None:
+    max_width = width - 2 * pad
+    fit = _fitted_size(doc, full_line, source_lines, max_width=max_width, keep_size=keep_size)
+    if fit.size is None:
+        if keep_size:
+            raise InvalidArgument(
+                f"the credit is {fit.needed_width:g} units wide at the caption size "
+                f"{fit.base_size:g}, but the {width:g}-unit canvas allows {max_width:g}: a canvas "
+                f"at least {math.ceil(fit.needed_width + 2 * pad):g} units wide holds it at the "
+                "caption size — widen the canvas, or drop keep_size to shrink the credit"
+            )
         raise InvalidArgument(
             f"the attribution does not fit the {width:g}-unit canvas "
             f"even at {MIN_SCALED_SIZE:g}px; widen the canvas or shorten the text"
         )
+    size = fit.size
 
     top_baseline = credit_baseline - _LINE_SPACING * size * len(source_lines)
     if top_baseline - 0.8 * size < min_y:
@@ -178,9 +192,22 @@ def add_attribution(
         "x": centre_x,
         "y": credit_baseline,
         "size": size,
+        "caption_size": fit.base_size,
         "file_url": file_url,
         "licence_url": licence_url,
     }
+
+
+@dataclass(frozen=True, slots=True)
+class _Fit:
+    """The outcome of fitting the attribution against the canvas width."""
+
+    size: float | None
+    """The font size to draw at, or None when the credit cannot be placed."""
+    base_size: float
+    """The theme caption size the credit is meant to be drawn at."""
+    needed_width: float
+    """The widest line's width at ``base_size``."""
 
 
 def _fitted_size(
@@ -189,9 +216,13 @@ def _fitted_size(
     source_lines: list[str],
     *,
     max_width: float,
-) -> float | None:
-    """The caption size at which the widest line fits ``max_width`` (None when even the floor
-    does not fit). Uses the caption theme's font and canvas-relative base size."""
+    keep_size: bool = False,
+) -> _Fit:
+    """The caption size at which the widest line fits ``max_width`` (None when it cannot be
+    placed). Uses the caption theme's font and canvas-relative base size.
+
+    ``keep_size`` refuses any shrink: the credit is placed at the caption size or not at all.
+    """
     theme = serving_theme(doc, "caption")
     family_token = theme.tokens.get("--font", "Liberation Serif, serif")
     family = family_token.split(",")[0].strip().strip("'\"") or "Liberation Serif"
@@ -204,11 +235,13 @@ def _fitted_size(
     except FontNotFound as exc:
         raise InvalidArgument(f"cannot measure the attribution text: {exc}") from exc
     if widest <= max_width:
-        return base_size
+        return _Fit(size=base_size, base_size=base_size, needed_width=widest)
+    if keep_size:
+        return _Fit(size=None, base_size=base_size, needed_width=widest)
     fitted = math.floor(base_size * max_width / widest * 2) / 2
     if fitted < MIN_SCALED_SIZE:
-        return None
-    return fitted
+        return _Fit(size=None, base_size=base_size, needed_width=widest)
+    return _Fit(size=fitted, base_size=base_size, needed_width=widest)
 
 
 def _append_link(parent: etree._Element, href: str, content: str) -> None:

@@ -70,6 +70,7 @@ from .config import get_settings as _get_settings
 from .model.document import Document
 from .model.errors import DocumentNotFound, InvalidArgument, NoSession
 from .model.handles import NodeRef
+from .ops.arrows import ArrowSpec as _OpsArrowSpec
 from .ops.attribution import add_attribution as _add_attribution
 from .ops.audit import audit_document as _audit_document
 from .ops.background import set_background as _set_background
@@ -1336,6 +1337,181 @@ def add_line(
         themed=themed,
     )
     return _placed(doc, ref)
+
+
+class ArrowRequest(BaseModel):
+    """One arrow for the bulk `add_arrows` tool: a segment, optionally with its own head/name."""
+
+    start: list[float]
+    end: list[float]
+    head_length: float | None = None
+    head_width: float | None = None
+    name: str | None = None
+
+
+@tool
+@emits_change
+def add_arrow(
+    *,
+    document_id: str,
+    start: list[float],
+    end: list[float],
+    head_length: float | None = None,
+    head_width: float | None = None,
+    parent: str | None = None,
+    name: str | None = None,
+    style: ShapeStyle | None = None,
+    transform: str | None = None,
+    role: str | None = None,
+    styles: list[str] | None = None,
+    themed: bool = True,
+) -> dict[str, str | None | list[str]]:
+    """Add a straight arrow from `start` to `end` as ONE node (shaft + head in one <path>).
+
+    Use it instead of drawing a line plus a triangle: the arrow is a single editable node, the
+    head is filled with the stroke colour unless you give a `fill` (`fill: "none"` draws an open
+    outlined head), and `edit_arrow` re-aims it when an endpoint moves.
+
+    Args:
+        start: Tail [x, y] in user units.
+        end: Tip [x, y] in user units (the stroked tip reaches about half a stroke width beyond).
+        head_length: Head length along the arrow; defaults to 5x the stroke width.
+        head_width: Head base width across the arrow; defaults to 3x the stroke width.
+        parent: Group/layer id (or name); omit for the document root.
+        name: Friendly label.
+        style: Stroke colour/width/etc. (the head inherits the stroke colour as its fill).
+        transform: Optional SVG transform string.
+        role: Theme role for this node (e.g. "title") — attaches the role hook of the
+            theme serving that role.
+        styles: Named styles / theme classes to attach ("@name" or "name"), applied after
+            the theme hooks so they win ties.
+        themed: false = skip the theme's automatic hooks (explicit `styles` still apply).
+
+    Returns:
+        The new node's {id, tag, name}, plus `auto_styles` (the classes attached). The stored
+        parameters are kept in `data-arrow-spec` for `edit_arrow`.
+    """
+    doc = _doc(document_id)
+    ref = ops.add_arrow(
+        doc,
+        start=_xy(start, "start"),
+        end=_xy(end, "end"),
+        head_length=head_length,
+        head_width=head_width,
+        parent=parent,
+        name=name,
+        style=_style(style),
+        transform=transform,
+        role=role,
+        styles=styles,
+        themed=themed,
+    )
+    return _placed(doc, ref)
+
+
+def _xy(point: list[float], label: str) -> tuple[float, float]:
+    """Validate a [x, y] pair from a tool argument (a clear error beats a stray IndexError)."""
+    if len(point) != 2:
+        raise InvalidArgument(f"{label} must be [x, y] (got {point!r})")
+    return float(point[0]), float(point[1])
+
+
+@tool
+@emits_change
+def add_arrows(
+    *,
+    document_id: str,
+    arrows: list[ArrowRequest],
+    parent: str | None = None,
+    style: ShapeStyle | None = None,
+    role: str | None = None,
+    styles: list[str] | None = None,
+    themed: bool = True,
+) -> dict[str, int | list[str]]:
+    """Add MANY straight arrows in one call (bulk `add_arrow`) — e.g. a field of them.
+
+    Each arrow shares `style`; give an entry its own `head_length`/`head_width` when its length
+    differs a lot from the rest. Nothing is added if any arrow is invalid (the whole call fails
+    before a node is created).
+
+    Args:
+        arrows: A list of {start, end, head_length?, head_width?, name?}.
+        parent: Group/layer id (or name) to nest them all under; omit for the document root.
+        style: Shared stroke colour/width/etc. for every arrow.
+        role: Theme role for these nodes (e.g. "title").
+        styles: Named styles / theme classes to attach ("@name" or "name").
+        themed: false = skip the theme's automatic hooks (explicit `styles` still apply).
+
+    Returns:
+        {count, ids, auto_styles} — how many were added, their node ids in order, and the style
+        classes they were linked to.
+    """
+    doc = _doc(document_id)
+    specs = [
+        _OpsArrowSpec(
+            start=_xy(arrow.start, f"arrows[{index}].start"),
+            end=_xy(arrow.end, f"arrows[{index}].end"),
+            head_length=arrow.head_length,
+            head_width=arrow.head_width,
+        )
+        for index, arrow in enumerate(arrows)
+    ]
+    refs = ops.add_arrows(
+        doc,
+        specs=specs,
+        names=[arrow.name for arrow in arrows],
+        parent=parent,
+        style=_style(style),
+        role=role,
+        styles=styles,
+        themed=themed,
+    )
+    ids = [ref.id for ref in refs]
+    return {"count": len(ids), "ids": ids, "auto_styles": _classes(doc, ids[0]) if ids else []}
+
+
+@tool
+@emits_change
+def edit_arrow(
+    *,
+    document_id: str,
+    target: str,
+    start: list[float] | None = None,
+    end: list[float] | None = None,
+    head_length: float | None = None,
+    head_width: float | None = None,
+    style: ShapeStyle | None = None,
+    transform: str | None = None,
+) -> dict[str, str | None]:
+    """Re-aim or resize a parametric arrow, re-deriving its path (keeps id/clip/z-order).
+
+    Only the arguments you pass change: move the tip with `end`, the tail with `start`, resize
+    the head with `head_length`/`head_width`, restyle with `style` (changing the stroke width
+    also re-scales a default-sized head). Errors if the node is not a parametric arrow (e.g. a
+    plain path) — use `edit_path` for those.
+
+    Args:
+        target: Arrow node id or name.
+        start: New tail [x, y]; omit to keep.
+        end: New tip [x, y]; omit to keep.
+        head_length: New head length; omit to keep.
+        head_width: New head base width; omit to keep.
+        style: Style properties to merge (e.g. a new stroke colour or width).
+        transform: Optional SVG transform string to set.
+
+    Returns:
+        The node's {id, tag, name}.
+    """
+    return ops.edit_arrow(
+        _doc(document_id),
+        target,
+        start=_xy(start, "start") if start is not None else None,
+        end=_xy(end, "end") if end is not None else None,
+        head_length=head_length,
+        head_width=head_width,
+        style=_style(style),
+        transform=transform,
+    ).as_dict()
 
 
 @tool
@@ -7737,8 +7913,9 @@ def add_math(
     y: float,
     size: float | None = None,
     color: str | None = None,
+    anchor: Literal["start", "middle", "end"] = "start",
     name: str | None = None,
-) -> dict[str, str | None | list[str]]:
+) -> dict[str, Any]:
     """Typeset a formula and add it at the baseline ``(x, y)`` as a path-only node.
 
     The formula becomes one ``<path>`` of glyph outlines (no ``<text>``, no ``<use>``/``<defs>``,
@@ -7749,18 +7926,24 @@ def add_math(
 
     Args:
         tex: The formula, with or without ``$...$``/``\\[...\\]`` delimiters.
-        x: Baseline x in user units.
+        x: Baseline x in user units — the formula's origin, centre or right edge according to
+            ``anchor``.
         y: Baseline y in user units.
         size: Font size in user units; defaults from the serving theme's canvas-relative scale.
         color: Fill colour (hex); defaults from the serving theme's ``--ink`` (dark-variant aware).
+        anchor: Horizontal anchor for ``x``: "start" (default — the baseline origin sits at x),
+            "middle" (the formula's ink extent is centred on x) or "end" (its right edge is at
+            x). Use "middle" to centre a formula without measuring it first.
         name: Friendly label.
 
     Returns:
-        The new path node's {id, tag, name}, plus `auto_styles`.
+        The new path node's {id, tag, name}, `auto_styles`, and `bbox` — its world-absolute
+        {x, y, width, height} extent (measure with this instead of guessing for the next
+        placement).
     """
     doc = _doc(document_id)
-    ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, name=name)
-    return _placed(doc, ref)
+    ref = _add_math(doc, tex=tex, x=x, y=y, size=size, color=color, anchor=anchor, name=name)
+    return {**_placed(doc, ref), "bbox": _get_bbox(doc, ref.id)}
 
 
 @tool
@@ -7776,6 +7959,7 @@ def add_attribution(
     source_line: str | None = None,
     margin: float | None = None,
     name: str = "attribution",
+    keep_size: bool = False,
 ) -> dict[str, object]:
     """Place the artwork's built-in credit at centre-bottom, replacing any previous block.
 
@@ -7789,8 +7973,11 @@ def add_attribution(
 
     The line is marked ``data-attribution`` as chrome, so the audit's collision checks skip
     it. It is measured against the canvas and shrunk to fit the caption scale; a canvas too
-    narrow for even the smallest size is refused. The links are inert when the wiki renders
-    the SVG inside an ``<img>``; they work in the exported file.
+    narrow for even the smallest size is refused. With ``keep_size=True`` the credit is never
+    shrunk — a canvas too narrow for it at the caption size is refused instead, naming the
+    width it needs (a credit set smaller than the figure's captions is a canvas too narrow, and
+    the audit warns about it as ``credit-size``). The links are inert when the wiki renders the
+    SVG inside an ``<img>``; they work in the exported file.
 
     Args:
         document_id: The document to credit.
@@ -7807,10 +7994,13 @@ def add_attribution(
         margin: Distance from the bottom edge in user units; defaults to 3% of the smaller
             canvas side (at least 8 units).
         name: Friendly name for the credit group.
+        keep_size: Refuse to shrink the credit below the theme's caption size: a canvas too
+            narrow to hold the credit at that size is an error naming the width it needs.
 
     Returns:
         The group's {id, name, tag}, the credit/source node ids, the rendered text, its
-        position and size, and the two link targets.
+        position, `size` (what it was drawn at) and `caption_size` (what the caption scale
+        asks for — equal unless the credit had to be shrunk), and the two link targets.
     """
     doc = _doc(document_id)
     return _add_attribution(
@@ -7823,6 +8013,7 @@ def add_attribution(
         source_line=source_line,
         margin=margin,
         name=name,
+        keep_size=keep_size,
     )
 
 

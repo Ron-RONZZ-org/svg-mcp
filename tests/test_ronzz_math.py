@@ -32,3 +32,51 @@ def test_fraction_and_radical_are_typeset() -> None:
         rendered = math_path(tex, 16.0)
         assert rendered.d
         assert rendered.x1 > rendered.x0
+
+
+def test_anchor_shift_maps_the_ink_extent_onto_the_anchor_point() -> None:
+    from svg_mcp.math import MathPath
+    from svg_mcp.ops.math import _anchor_shift
+
+    rendered = MathPath(d="M 0 0", x0=2.0, y0=-8.0, x1=12.0, y1=2.0, tex="x")
+    assert _anchor_shift(rendered, "start") == 0.0
+    assert _anchor_shift(rendered, "middle") == -7.0  # centre of [2, 12]
+    assert _anchor_shift(rendered, "end") == -12.0
+
+
+def test_add_math_middle_anchor_centres_the_formula_on_x() -> None:
+    from svg_mcp.model.document import Document
+    from svg_mcp.ops.math import add_math
+    from svg_mcp.query import get_bbox
+
+    doc = Document.create(400, 200)
+    ref = add_math(doc, tex=r"x^2+y^2", x=200.0, y=100.0, size=30.0, anchor="middle")
+    bbox = get_bbox(doc, ref.id)
+    assert bbox is not None
+    assert abs(bbox["x"] + bbox["width"] / 2 - 200.0) < 0.01
+
+    end_ref = add_math(doc, tex=r"x^2+y^2", x=200.0, y=140.0, size=30.0, anchor="end")
+    end_bbox = get_bbox(doc, end_ref.id)
+    assert end_bbox is not None
+    assert abs(end_bbox["x"] + end_bbox["width"] - 200.0) < 0.01
+
+
+def test_add_math_start_anchor_keeps_the_origin_at_x() -> None:
+    from svg_mcp.model.document import Document
+    from svg_mcp.ops.math import add_math
+    from svg_mcp.query import get_bbox
+
+    doc = Document.create(400, 200)
+    plain = add_math(doc, tex=r"r", x=50.0, y=100.0, size=30.0)
+    anchored = add_math(doc, tex=r"r", x=50.0, y=100.0, size=30.0, anchor="start")
+    assert get_bbox(doc, plain.id) == get_bbox(doc, anchored.id)
+
+
+def test_add_math_rejects_an_unknown_anchor() -> None:
+    from svg_mcp.model.document import Document
+    from svg_mcp.model.errors import InvalidArgument
+    from svg_mcp.ops.math import add_math
+
+    doc = Document.create(400, 200)
+    with pytest.raises(InvalidArgument, match="anchor must be"):
+        add_math(doc, tex="r", x=50.0, y=100.0, size=30.0, anchor="top")  # type: ignore[arg-type]

@@ -25,6 +25,7 @@ from .annotate import (
     edit_legend,
     edit_table,
 )
+from .arrows import add_arrow, add_arrows, edit_arrow
 from .background import set_background
 from .chart import (
     AxesSpec,
@@ -344,9 +345,12 @@ __all__ = [
     "edit_callout_card",
     # paths
     "add_arc",
+    "add_arrow",
+    "add_arrows",
     "add_star",
     "edit_star",
     "edit_arc",
+    "edit_arrow",
     "edit_variable_width_path",
     "path_transform",
     "path_to_absolute",

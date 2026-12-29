@@ -31,6 +31,16 @@ released together under one version. The format follows
   that should have used `direction="alternate"`.
 
 ### Added
+- `add_arrow`, `add_arrows`, `edit_arrow` (tools): a straight arrow as ONE `<path>` node
+  (shaft + filled head; the head defaults to 5x/3x the stroke width, `fill:"none"` gives an
+  open outlined head). The parameters live in `data-arrow-spec`, so `edit_arrow` re-aims or
+  resizes the arrow in place; `add_arrows` is atomic (an invalid entry adds nothing). Added to
+  the `illustrator` profile.
+- `add_math(anchor="start"|"middle"|"end")` places a formula by its ink extent (no
+  measure-then-translate loop), and the `add_math` result carries `bbox`.
+- `add_attribution(keep_size=True)` refuses to shrink the credit below the theme's caption
+  size, naming the canvas width it needs; the result reports `caption_size`; `audit_document`
+  warns `credit-size` when the credit was set smaller than the captions.
 - `path_point` (tool): where a vertical (`x=…`) or horizontal (`y=…`) line meets a node's
   outline in world coordinates. `offset="surface"` moves the hit half the target's stroke
   width onto the side an arrow arriving along `direction` lands on (top edge for a downward

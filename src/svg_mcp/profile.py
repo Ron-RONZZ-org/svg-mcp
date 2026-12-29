@@ -28,6 +28,9 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "add_rect",
         "add_circle",
         "add_line",
+        "add_arrow",
+        "add_arrows",
+        "edit_arrow",
         "add_path",
         "add_paths",
         "add_loads",
@@ -106,6 +109,8 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   labels by hand.
 - Math: `add_math` for any formula inside the figure; never Unicode superscripts or bare
   operators in `<text>`.
+- Arrows: `add_arrow(start=…, end=…)` draws a straight arrow as ONE node (shaft + filled head,
+  head sized from the stroke width unless given); `edit_arrow` re-aims or resizes it.
 - Loads: `add_loads(target=…, kind="distributed"|"point", …)` lands every arrow tip on the
   member's surface (default target = the solid `deformed-…` node; tails follow the member).
   `path_point` returns where a vertical/horizontal line meets a node's outline.

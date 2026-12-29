@@ -97,8 +97,8 @@ def edit_path(
 
 # Parametric-shape markers; a direct ``d`` edit invalidates them, so strip them — leaving an
 # honest plain path rather than parameters that disagree with the geometry. Covers Inkscape's
-# native star/arc attrs plus our own variable-width-path (``data-vwp``) and squircle
-# (``data-squircle``) specs.
+# native star/arc attrs plus our own variable-width-path (``data-vwp``), squircle
+# (``data-squircle``) and arrow (``data-arrow-spec``) specs.
 _PARAMETRIC_ATTRS = (
     "sodipodi:type",
     "sodipodi:sides",
@@ -122,6 +122,7 @@ _PARAMETRIC_ATTRS = (
     "data-rounded-polygon",
     "data-superellipse",
     "data-pill",
+    "data-arrow-spec",
 )
 
 

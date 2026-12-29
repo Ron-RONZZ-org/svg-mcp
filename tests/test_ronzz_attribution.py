@@ -132,3 +132,61 @@ def test_credit_centres_inside_a_non_zero_origin_viewbox() -> None:
     result = _credit(doc)
     assert result["x"] == -160 + 600 / 2
     assert result["y"] == 400 - 12  # 3% of the smaller side
+
+
+def _wide_doc() -> Document:
+    doc = Document.create(1000, 600)
+    load_theme(doc, "house", variant="dark")
+    return doc
+
+
+def test_keep_size_refuses_to_shrink_and_names_the_width_it_needs() -> None:
+    doc = _doc()  # 800 wide: too narrow for this credit at the caption size
+    with pytest.raises(InvalidArgument) as excinfo:
+        add_attribution(
+            doc,
+            author=AUTHOR,
+            file_url=WIKI_FILE,
+            licence=LICENCE,
+            licence_url=CC,
+            keep_size=True,
+        )
+    message = str(excinfo.value)
+    assert "at the caption size 25" in message
+    assert "a canvas at least" in message
+    assert "drop keep_size" in message
+
+
+def test_keep_size_holds_the_caption_size_on_a_wide_enough_canvas() -> None:
+    doc = _wide_doc()
+    result = add_attribution(
+        doc,
+        author=AUTHOR,
+        file_url=WIKI_FILE,
+        licence=LICENCE,
+        licence_url=CC,
+        keep_size=True,
+    )
+    assert result["size"] == result["caption_size"] == 25
+
+
+def test_the_audit_warns_when_the_credit_is_smaller_than_the_captions() -> None:
+    doc = _doc()
+    result = _credit(doc)
+    assert result["size"] < result["caption_size"]
+    codes = [warning["code"] for warning in audit_document(doc)["warnings"]]
+    assert "credit-size" in codes
+
+
+def test_no_credit_size_warning_when_the_credit_is_at_the_caption_size() -> None:
+    doc = _wide_doc()
+    add_attribution(
+        doc,
+        author=AUTHOR,
+        file_url=WIKI_FILE,
+        licence=LICENCE,
+        licence_url=CC,
+        keep_size=True,
+    )
+    codes = [warning["code"] for warning in audit_document(doc)["warnings"]]
+    assert "credit-size" not in codes

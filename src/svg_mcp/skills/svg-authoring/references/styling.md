@@ -15,6 +15,11 @@
   so they're never invisible; pass `stroke` (or `stroke:"none"`) to override. `fill` defaults to
   black, so closed shapes show — but an unstyled OPEN `add_path`/`add_paths` (no fill region) can
   still be invisible; give it a stroke.
+- `add_arrow(start=[x, y], end=[x, y])` draws a straight arrow as ONE `<path>` (shaft + head in
+  one node). `head_length`/`head_width` default to 5x/3x the stroke width; the head is filled
+  with the stroke colour unless you pass `fill` (`fill:"none"` = open, outlined head).
+  `edit_arrow` moves an end or resizes the head without redrawing (it re-derives the path from
+  the stored `data-arrow-spec`); `add_arrows` adds many in one call, all-or-nothing.
 - `restyle` MERGES by default — it only changes the properties you pass, keeping the rest. Pass
   `replace=true` to discard the node's current style and set exactly what you provide.
 
