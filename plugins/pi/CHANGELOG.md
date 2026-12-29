@@ -8,6 +8,15 @@ released together under one version. The format follows
 ## [Unreleased] — ronzz illustration pass
 
 ### Fixed
+- The server's `/health` now probes every configured write directory (`SVG_MCP_WRITE_DIRS`,
+  and the configured ones are probed at start-up and logged): a directory that exists but
+  refuses writes — a bind mount whose host source was deleted and recreated under the running
+  container — answers **503** `{"status":"degraded","write_dirs":[…]}` instead of looking
+  healthy while every export fails. A configured write directory is never auto-created (a
+  vanished mount replaced by an empty local directory would report success and send the files
+  to the wrong filesystem). `export_svg`/`render_document`/`export_render(path=…)` verify the
+  written byte count after the atomic rename and raise `WriteDirError` (a `RenderError`
+  subclass) naming the errno-specific cause; a missing path component points at `/health`.
 - `add_animation` now writes the transform anchor into the emitted CSS: every keyframe stop of a
   CSS track whose transform uses `rotate`/`scale`/`skew` gains `transform-box:view-box` and
   `transform-origin:<x>px <y>px` resolved from the track's `transform_origin` (a `"center"` origin
@@ -22,6 +31,16 @@ released together under one version. The format follows
   that should have used `direction="alternate"`.
 
 ### Added
+- `add_arrow`, `add_arrows`, `edit_arrow` (tools): a straight arrow as ONE `<path>` node
+  (shaft + filled head; the head defaults to 5x/3x the stroke width, `fill:"none"` gives an
+  open outlined head). The parameters live in `data-arrow-spec`, so `edit_arrow` re-aims or
+  resizes the arrow in place; `add_arrows` is atomic (an invalid entry adds nothing). Added to
+  the `illustrator` profile.
+- `add_math(anchor="start"|"middle"|"end")` places a formula by its ink extent (no
+  measure-then-translate loop), and the `add_math` result carries `bbox`.
+- `add_attribution(keep_size=True)` refuses to shrink the credit below the theme's caption
+  size, naming the canvas width it needs; the result reports `caption_size`; `audit_document`
+  warns `credit-size` when the credit was set smaller than the captions.
 - `path_point` (tool): where a vertical (`x=…`) or horizontal (`y=…`) line meets a node's
   outline in world coordinates. `offset="surface"` moves the hit half the target's stroke
   width onto the side an arrow arriving along `direction` lands on (top edge for a downward
