@@ -403,6 +403,18 @@ def list_styles(doc: Document) -> list[StyleInfo]:
 # --- auto-applied hooks ------------------------------------------------------
 
 
+def theme_tokens(doc: Document) -> dict[str, dict[str, str]]:
+    """The resolved CSS custom properties of every resident theme, for the CURRENT variant.
+
+    This is what ``list_styles`` cannot say: the value a token holds after the dark overlay. A
+    dark-ground figure can read ``--series-4`` (``#4fa392``) instead of guessing a lifted hex.
+    """
+    return {
+        name: {str(key): str(value) for key, value in meta.tokens.items()}
+        for name, meta in doc.theme_meta.items()
+    }
+
+
 def _hook(doc: Document, theme: str | None, suffix: str) -> str | None:
     """The class ``{theme}-{suffix}`` if that theme's CSS actually defines it, else nothing."""
     if theme is None:

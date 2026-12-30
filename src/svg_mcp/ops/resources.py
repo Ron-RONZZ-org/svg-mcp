@@ -1659,13 +1659,132 @@ def define_arrow_marker(
     return marker_id
 
 
-def apply_marker(doc: Document, target: str, marker: str, position: str = "end") -> NodeRef:
-    """Attach a marker to a path/line at ``start`` | ``mid`` | ``end``."""
+def _trim_path_end(element: BaseElement, *, end: float, start: float) -> float:
+    """Shorten a ``<path>``'s ``d`` by ``start``/``end`` user units; returns the new length."""
+    from .trim import trim_path
+
+    tag = str(element.TAG).rsplit("}", 1)[-1].lower()
+    if tag != "path":
+        raise InvalidArgument(
+            f"trim needs a <path> target, got <{tag}>; trim works on the path's arc length"
+        )
+    trimmed_d, length = trim_path(str(element.get("d") or ""), end=end, start=start)
+    element.set("d", trimmed_d)
+    return length
+
+
+def apply_marker(
+    doc: Document,
+    target: str,
+    marker: str,
+    position: str = "end",
+    *,
+    trim: float | None = None,
+    trim_start: float | None = None,
+) -> NodeRef:
+    """Attach a marker to a path/line at ``start`` | ``mid`` | ``end``.
+
+    ``trim`` / ``trim_start`` shorten the path by that many user units along its arc length
+    before the marker is attached, so the head's tip lands where the path used to end (a marker
+    is drawn centred on the last vertex). Needs a ``<path>`` target.
+    """
     prop = {"start": "marker-start", "mid": "marker-mid", "end": "marker-end"}[position]
     element = doc.resolve(target)
     _ensure_renderable(element, "apply_marker")
+    if trim is not None or trim_start is not None:
+        _trim_path_end(element, end=trim or 0.0, start=trim_start or 0.0)
     _set_prop(element, prop, doc.resolve(marker).get_id(as_url=2))
     return _ref(element)
+
+
+def add_arrow_on_path(
+    doc: Document,
+    target: str,
+    *,
+    position: str = "end",
+    head_length: float = 30.0,
+    head_width: float = 20.0,
+    color: str = "#000000",
+    preset: str = "triangle",
+    trim: float | None = None,
+    name: str | None = None,
+) -> dict[str, object]:
+    """Put a head (sized in USER units) on an existing path, tangent at its end.
+
+    The head is a marker sized in user units (not stroke-width multiples), so a 30-unit head is
+    30 units long whatever the shaft's stroke width. By default the path is trimmed by
+    ``head_length`` first so the tip sits at the original endpoint. Only ``position="end"`` or
+    ``"start"`` make sense for a single head.
+
+    Returns ``{id, name, marker, tip, trim, length}`` — ``tip`` is the path point the head lands
+    on (``[x, y]``, local coordinates), ``length`` the trimmed path's arc length.
+    """
+    from .paths import path_point
+
+    if position not in ("start", "end"):
+        raise InvalidArgument("add_arrow_on_path takes position='start' or 'end'")
+    if head_length <= 0 or head_width <= 0:
+        raise InvalidArgument("head_length and head_width must be positive")
+    spec = _ARROW_PRESETS.get(preset)
+    if spec is None:
+        raise InvalidArgument(f"unknown arrow preset {preset!r}; choices: {sorted(_ARROW_PRESETS)}")
+    element = doc.resolve(target)
+    _ensure_renderable(element, "add_arrow_on_path")
+    tag = str(element.TAG).rsplit("}", 1)[-1].lower()
+    if tag != "path":
+        raise InvalidArgument(
+            f"add_arrow_on_path needs a <path> target, got <{tag}>; use add_arrow for a straight "
+            "segment"
+        )
+    path_d = str(element.get("d") or "")
+    try:
+        fraction = 1.0 if position == "end" else 0.0
+        tip_x, tip_y, _angle = path_point(path_d, fraction)
+    except Exception as exc:  # pragma: no cover - a malformed d
+        raise InvalidArgument(f"cannot read the path's geometry: {exc}") from exc
+    cut = head_length if trim is None else trim
+    length = _trim_path_end(
+        element, end=cut if position == "end" else 0.0, start=cut if position == "start" else 0.0
+    )
+
+    shape_d, filled, ref_x = spec
+    marker = inkex.Marker()
+    scale_x = head_length / 10.0
+    scale_y = head_width / 10.0
+    for key, value in (
+        ("refX", ref_x),
+        ("refY", 5.0),
+        ("markerWidth", head_length),
+        ("markerHeight", head_width),
+        ("orient", "auto-start-reverse" if position == "start" else "auto"),
+        ("markerUnits", "userSpaceOnUse"),
+        ("viewBox", "0 0 10 10"),
+        ("preserveAspectRatio", "none"),
+    ):
+        marker.set(key, str(value))
+    marker_id = doc.add_def(marker, "marker", name)
+    if preset == "dot":
+        shape: BaseElement = inkex.Circle.new((5.0, 5.0), 4.0)
+        shape.style = inkex.Style({"fill": color})
+    elif filled:
+        shape = inkex.PathElement.new(shape_d)
+        shape.style = inkex.Style({"fill": color, "stroke": "none"})
+    else:
+        shape = inkex.PathElement.new(shape_d)
+        shape.style = inkex.Style(
+            {"fill": "none", "stroke": color, "stroke-width": str(1.6 * min(scale_x, scale_y))}
+        )
+    marker.add(shape)
+    shape.set_id(doc.new_id("arrowhead"))
+    _set_prop(element, "marker-end" if position == "end" else "marker-start", f"url(#{marker_id})")
+    return {
+        "id": str(element.get_id()),
+        "name": getattr(element, "label", None),
+        "marker": str(marker_id),
+        "tip": [round(tip_x, 3), round(tip_y, 3)],
+        "trim": cut,
+        "length": round(length, 3),
+    }
 
 
 def apply_displacement_map(

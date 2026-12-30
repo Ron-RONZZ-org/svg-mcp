@@ -16,7 +16,7 @@ from lxml import etree
 from ..model.document import Document
 from ..model.errors import InvalidArgument
 from ..model.handles import NodeRef
-from ..typeset import FontNotFound, measure_text
+from ..typeset import ASCENT_RATIO, FontNotFound, measure_text
 from .construct import add_text, create_group
 from .themes import serving_theme
 from .typography import MIN_SCALED_SIZE, canvas_scale_size
@@ -54,6 +54,14 @@ def _caption_font(doc: Document) -> tuple[str, float]:
 def _measure(family: str, size: float, text: str) -> float:
     try:
         return float(measure_text(text, font_family=family, font_size=size)[0])
+    except FontNotFound as exc:
+        raise InvalidArgument(f"cannot measure the attribution text: {exc}") from exc
+
+
+def _line_height(family: str, size: float) -> float:
+    """The audit's line box height for a credit line (ascender − descender at ``size``)."""
+    try:
+        return float(measure_text("Ag", font_family=family, font_size=size)[1])
     except FontNotFound as exc:
         raise InvalidArgument(f"cannot measure the attribution text: {exc}") from exc
 
@@ -111,6 +119,7 @@ def add_attribution(
     name: str = "attribution",
     keep_size: bool = False,
     wrap: bool = True,
+    max_width: float | None = None,
 ) -> dict[str, object]:
     """Place the credited line at centre-bottom; replace any previous attribution block.
 
@@ -168,7 +177,12 @@ def add_attribution(
 
     source_lines = [line.strip() for line in (source_line or "").splitlines() if line.strip()]
     full_line = f"{credit_text}, {licence}."
-    max_width = width - 2 * pad
+    limit = width - 2 * pad
+    if max_width is not None:
+        if max_width <= 0:
+            raise InvalidArgument("max_width must be positive")
+        limit = min(max_width, limit)
+    max_width = limit
     family, base_size = _caption_font(doc)
     source_widths = [_measure(family, base_size, line) for line in source_lines]
     full_width = _measure(family, base_size, full_line)
@@ -277,6 +291,14 @@ def add_attribution(
             line_tspan.set("y", f"{first_credit_baseline + index * _LINE_SPACING * size:g}")
             _append_line_runs(line_tspan, full_line, line_item.start, line_item.end, link_spans)
 
+    line_height = _line_height(family, size)
+    block_top = top_baseline - ASCENT_RATIO * line_height
+    block_bottom = credit_baseline + (1.0 - ASCENT_RATIO) * line_height
+    widest = max(
+        [full_width if len(wrap_lines) == 1 else 0.0]
+        + [_measure(family, size, line.text.strip()) for line in wrap_lines]
+        + [_measure(family, size, line) for line in source_lines]
+    )
     return {
         "id": group.id,
         "name": name,
@@ -288,6 +310,14 @@ def add_attribution(
         "source_lines": source_lines,
         "x": centre_x,
         "y": credit_baseline,
+        "y_top": round(top_baseline, 3),
+        "bbox": {
+            "x": round(centre_x - widest / 2.0, 3),
+            "y": round(block_top, 3),
+            "width": round(widest, 3),
+            "height": round(block_bottom - block_top, 3),
+        },
+        "max_width": round(max_width, 3),
         "size": size,
         "caption_size": base_size,
         "file_url": file_url,

@@ -1151,6 +1151,7 @@ def add_text(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
+    weight: str | None = None,
 ) -> NodeRef:
     element = inkex.TextElement()
     element.set("x", x)
@@ -1160,6 +1161,8 @@ def add_text(
         size = canvas_scale_size(doc, role, role)
         if size is not None:
             style = {**(style or {}), "font-size": f"{size:g}px"}
+    if weight is not None and (style is None or "font-weight" not in style):
+        style = {**(style or {}), "font-weight": weight}
     return _place_and_style(
         doc,
         element,
@@ -1355,6 +1358,7 @@ def add_text_block(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
+    weight: str | None = None,
 ) -> NodeRef:
     """Add a MULTI-LINE text block: split ``content`` on ``\\n`` into evenly-spaced lines.
 
@@ -1362,7 +1366,11 @@ def add_text_block(
     per-line ``y`` arithmetic. ``line_height`` is a multiple of the font size (1.2 ≈ normal). Set
     ``text_anchor`` in ``style`` to left/center/right-align all lines. Re-flow it later with
     ``edit_text_block`` (which re-lays-out from new content, keeping the spacing).
+
+    ``weight`` sets ``font-weight`` (e.g. "bold") unless ``style`` already names one.
     """
+    if weight is not None and (style is None or "font-weight" not in style):
+        style = {**(style or {}), "font-weight": weight}
     element = inkex.TextElement()
     element.set("x", x)
     element.set("y", y)
