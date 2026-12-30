@@ -17,4 +17,16 @@
    * the ruler and the reference drop back to the dark ink scale. */
   --chart-grid: #2c4354;
   --chart-zero: #c9d6df;
+
+  /* The series palette LIFTED for the dark ground. The base values are tuned for white and
+   * drop to 1.9–3.7:1 here (navy 1.88, purple 2.31); each lifted value keeps the hue and
+   * clears 5.2:1 on #0f2230. Read them as tokens in the shared prompt; do not hand-pick hexes. */
+  --series-1: #5b9bd5;
+  --series-2: #e0912f;
+  --series-3: #ef7d3b;
+  --series-4: #4fa392;
+  --series-5: #9aa9b3;
+  --series-6: #b18cc4;
+  --series-7: #a3b0b8;
+  --series-8: #57a08e;
 }

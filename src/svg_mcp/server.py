@@ -2404,6 +2404,7 @@ def add_text(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
+    weight: str | None = None,
 ) -> dict[str, Any]:
     """Add a single-line text element anchored at (x, y).
 
@@ -2422,6 +2423,8 @@ def add_text(
         transform: Optional SVG transform string.
         role: Theme role for this node (e.g. "title") — attaches the role hook of the
             theme serving that role.
+        weight: Font weight (e.g. "bold") — sets `font-weight` without overriding the role's
+            size (a bold `label` keeps the role's canvas-relative scale).
         styles: Named styles / theme classes to attach ("@name" or "name"), applied after
             the theme hooks so they win ties.
         themed: false = skip the theme's automatic hooks (explicit `styles` still apply).
@@ -2443,6 +2446,7 @@ def add_text(
         role=role,
         styles=styles,
         themed=themed,
+        weight=weight,
     )
     return _placed_text(doc, ref)
 
@@ -2529,6 +2533,7 @@ def add_text_block(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
+    weight: str | None = None,
 ) -> dict[str, Any]:
     """Add a MULTI-LINE text block — split `content` on `\\n` into evenly-spaced lines.
 
@@ -2544,6 +2549,8 @@ def add_text_block(
         line_height: Line spacing as a multiple of font size.
         role: Theme role for this node (e.g. "title") — attaches the role hook of the
             theme serving that role.
+        weight: Font weight (e.g. "bold") — sets `font-weight` without overriding the role's
+            size.
         styles: Named styles / theme classes to attach ("@name" or "name"), applied after
             the theme hooks so they win ties.
         themed: false = skip the theme's automatic hooks (explicit `styles` still apply).
@@ -2562,6 +2569,7 @@ def add_text_block(
         role=role,
         styles=styles,
         themed=themed,
+        weight=weight,
     )
     return _placed_text(doc, ref)
 
@@ -4503,6 +4511,20 @@ def list_styles(*, document_id: str) -> list[ops.StyleInfo]:
         any of them with `apply_styles`, or with the `styles` argument on a constructor.
     """
     return ops.list_styles(_doc(document_id))
+
+
+@tool
+def list_theme_tokens(*, document_id: str) -> dict[str, dict[str, str]]:
+    """Resolved CSS custom properties of the document's resident themes, for the CURRENT variant.
+
+    `list_styles` names the classes; this says what their tokens resolve to right now — e.g. on
+    the house dark ground `--series-4` is the lifted `#4fa392` (the base `#2e7d6f` falls to
+    3.3:1). Read a series colour here instead of hand-picking a hex.
+
+    Returns:
+        ``{theme: {--token: value}}`` for every resident theme.
+    """
+    return ops.theme_tokens(_doc(document_id))
 
 
 # --- diagram facades -------------------------------------------------------
@@ -6714,19 +6736,83 @@ def define_arrow_marker(
 @tool
 @emits_change
 def apply_marker(
-    *, document_id: str, target: str, marker: str, position: str = "end"
+    *,
+    document_id: str,
+    target: str,
+    marker: str,
+    position: str = "end",
+    trim: float | None = None,
+    trim_start: float | None = None,
 ) -> dict[str, str | None]:
     """Attach a marker (from define_marker) to a path/line/polyline.
+
+    A marker is drawn centred on the path's last vertex, so head's tip sticks out past the
+    end unless the line stops short. `trim` (and `trim_start`) shorten the path by that many
+    user units along its arc length before attaching — pass the head's length to seat the tip
+    exactly on the point the path used to reach (see `add_arrow_on_path` for the one-call form).
 
     Args:
         target: Path/line id or name.
         marker: Marker id or name.
         position: "start", "mid" (every interior vertex), or "end".
+        trim: Shorten the path's end by this many user units (needs a `<path>` target).
+        trim_start: Shorten the path's start by this many user units.
 
     Returns:
         The node's {id, tag, name}.
     """
-    return ops.apply_marker(_doc(document_id), target, marker, position).as_dict()
+    return ops.apply_marker(
+        _doc(document_id), target, marker, position, trim=trim, trim_start=trim_start
+    ).as_dict()
+
+
+@tool
+@emits_change
+def add_arrow_on_path(
+    *,
+    document_id: str,
+    target: str,
+    position: str = "end",
+    head_length: float = 30.0,
+    head_width: float = 20.0,
+    color: str = "#000000",
+    preset: str = "triangle",
+    trim: float | None = None,
+    name: str | None = None,
+) -> dict[str, object]:
+    """Put a head, sized in USER units, on an existing `<path>` — tangent at its end.
+
+    `apply_marker` + `define_arrow_marker` size the head in stroke-width multiples; for a
+    curved arrow (an arc, a bezier) you usually want an absolute head. This creates a
+    `userSpaceOnUse` marker sized `head_length` × `head_width`, points it along the path end
+    (`orient="auto"`, or `auto-start-reverse` for `position="start"`), and trims the path by
+    `head_length` first so the tip lands on the original endpoint.
+
+    Args:
+        target: The path id or name (`<path>` only; use `add_arrow` for a straight segment).
+        position: "end" (default) or "start".
+        head_length: Head length along the path, in user units.
+        head_width: Head base width, in user units.
+        color: Head colour.
+        preset: Shape — "triangle" (default), "barbed", "stealth", "diamond", "open", "dot".
+        trim: Override how much of the path to cut (defaults to `head_length`).
+        name: Friendly label for the marker.
+
+    Returns:
+        `{id, name, marker, tip, trim, length}` — `tip` is the path point the head lands on
+        (`[x, y]` in the path's local coordinates), `length` the trimmed path's arc length.
+    """
+    return ops.add_arrow_on_path(
+        _doc(document_id),
+        target,
+        position=position,
+        head_length=head_length,
+        head_width=head_width,
+        color=color,
+        preset=preset,
+        trim=trim,
+        name=name,
+    )
 
 
 # --- advanced filters ------------------------------------------------------
@@ -8318,6 +8404,7 @@ def add_attribution(
     name: str = "attribution",
     keep_size: bool = False,
     wrap: bool = True,
+    max_width: float | None = None,
 ) -> dict[str, object]:
     """Place the artwork's built-in credit at centre-bottom, replacing any previous block.
 
@@ -8355,11 +8442,14 @@ def add_attribution(
             used when needed; refusal only when a wrapped line cannot fit).
         wrap: Wrap the credit onto multiple lines at the caption size when one line is too
             wide (default true); false shrinks it to fit instead.
+        max_width: Narrow the wrap width below the canvas default (canvas width − 2×margin).
 
     Returns:
         The group's {id, name, tag}, the credit/source node ids, the rendered text, `lines`
-        (the credit's wrapped lines), its position, `size` (what it was drawn at) and
-        `caption_size` (what the caption scale asks for), and the two link targets.
+        (the credit's wrapped lines), its position (`y` last baseline, `y_top` first baseline),
+        `bbox` ({x, y, width, height} of the whole block), `max_width` (the wrap width used),
+        `size` (what it was drawn at) and `caption_size` (what the caption scale asks for),
+        and the two link targets.
     """
     doc = _doc(document_id)
     return _add_attribution(
@@ -8374,6 +8464,7 @@ def add_attribution(
         name=name,
         keep_size=keep_size,
         wrap=wrap,
+        max_width=max_width,
     )
 
 

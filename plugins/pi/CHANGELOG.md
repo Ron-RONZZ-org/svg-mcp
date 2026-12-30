@@ -45,6 +45,20 @@ released together under one version. The format follows
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
+- Curved arrowheads: `apply_marker(trim=, trim_start=)` shortens a `<path>` along its arc length
+  (exact de Casteljau cut on the boundary cubic, arcs converted to cubics) before the marker is
+  attached; `add_arrow_on_path(target, position, head_length, head_width, color, preset, trim)`
+  puts a `userSpaceOnUse` head sized in user units on a path's end (trimming by `head_length`
+  so the tip lands on the original endpoint) and returns `{marker, tip, trim, length}`.
+- `add_attribution(max_width=)` narrows the wrap width, and the result now carries `bbox`
+  (`{x, y, width, height}` of the whole credit block), `y_top` (first baseline) and `max_width`.
+- `add_text` / `add_text_block` take `weight` (e.g. `"bold"`) without overriding the role's
+  canvas-relative size.
+- House theme dark variant lifts `--series-1…8` for the dark ground (`#5b9bd5`, `#e0912f`,
+  `#ef7d3b`, `#4fa392`, `#9aa9b3`, `#b18cc4`, `#a3b0b8`, `#57a08e` — each ≥ 5.2:1 on `#0f2230`;
+  the base palette falls to 1.9–3.7:1). `list_theme_tokens(document_id)` returns the resolved
+  tokens of every resident theme for the current variant; the guidance explains stroke-only
+  series classes (`style={"fill": "none"}`).
 - Layout feedback: `measure_text` returns the audit's own text box (`box_top`/`box_bottom`
   offsets from the baseline) and takes `role` + `canvas=[w, h]` (theme-relative size) and
   `weight`; `add_text`/`add_text_block` return the node's `bbox`. `audit_document` names the

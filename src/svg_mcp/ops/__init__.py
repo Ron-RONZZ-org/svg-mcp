@@ -167,6 +167,7 @@ from .paths import (
 )
 from .resources import (
     FePrimitive,
+    add_arrow_on_path,
     apply_bevel,
     apply_blend,
     apply_blur,
@@ -229,6 +230,7 @@ from .themes import (
     serving_theme,
     set_theme_variant,
     sync_theme,
+    theme_tokens,
     unload_theme,
 )
 
@@ -426,6 +428,7 @@ __all__ = [
     "define_pattern",
     "define_marker",
     "define_arrow_marker",
+    "add_arrow_on_path",
     "apply_marker",
     "define_filter",
     "apply_filter",
@@ -463,6 +466,7 @@ __all__ = [
     "apply_theme",
     "clear_theme",
     "list_styles",
+    "theme_tokens",
     "load_theme",
     "materialize_into",
     "replace_theme",
