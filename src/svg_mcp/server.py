@@ -8072,6 +8072,103 @@ def export_formats() -> dict[str, list[str] | bool]:
 
 
 @profile_tool  # touches no session state: no session_id
+def raster_geometry(
+    source: str,
+    colours: int = 6,
+    tolerance: float = 30.0,
+    min_area: float = 0.003,
+    max_components: int = 24,
+) -> dict[str, object]:
+    """Measure a raster diagram before redrawing it: palette, boxes, straight runs.
+
+    Reports the geometry to redraw FROM — not a trace of the pixels: dominant palette entries,
+    each flat-colour component's bounding box (fill ratio and corner-radius estimate tell a
+    rectangle from a blob), and the long straight horizontal/vertical runs with their thickness
+    (arrow arms, brackets). All coordinates are the source's pixels, so proportions carry over
+    when you rebuild the figure at the house type scale.
+
+    Args:
+        source: Local image path or an https URL.
+        colours: How many dominant palette entries to analyse.
+        tolerance: RGB distance within which a pixel counts as that entry's colour.
+        min_area: Fraction of the image a component must cover to be reported.
+        max_components: Cap on reported components and segments.
+
+    Returns:
+        ``{width, height, analysis_scale, background, palette, ink_share, components,
+        segments}``.
+    """
+    return ops.raster_geometry(
+        source,
+        colours=colours,
+        tolerance=tolerance,
+        min_area=min_area,
+        max_components=max_components,
+    )
+
+
+@profile_tool  # touches no session state: no session_id
+def trace_raster(
+    source: str,
+    colour: str | None = None,
+    tolerance: float = 30.0,
+    min_area: float = 0.003,
+    simplify: float = 2.0,
+    max_shapes: int = 12,
+    allow_photo: bool = False,
+) -> dict[str, object]:
+    """Trace flat silhouette(s) of a raster into closed polygon paths (for redrawing).
+
+    Each component of `colour` (default: the largest non-background colour) becomes a polygon
+    simplified with Ramer-Douglas-Peucker, in the source's pixel coordinates — feed `d` to
+    `add_path` to re-draw a burst or a disc faithfully. A PHOTOGRAPH (> 1024 colours) is
+    refused: tracing it copies the picture, it is not own-work vector art — redraw the subject
+    as icons instead, or pass `allow_photo=True` deliberately.
+
+    Returns:
+        ``{width, height, colour, paths: [{d, bbox, area, vertices}], vertex_count,
+        photo_likeness}``.
+    """
+    return ops.trace_raster(
+        source,
+        colour=colour,
+        tolerance=tolerance,
+        min_area=min_area,
+        simplify=simplify,
+        max_shapes=max_shapes,
+        allow_photo=allow_photo,
+    )
+
+
+@profile_tool  # touches no session state: no session_id
+def raster_overlay(
+    source: str,
+    colours: int = 6,
+    tolerance: float = 30.0,
+    min_area: float = 0.003,
+    simplify: float = 2.0,
+    max_shapes: int = 12,
+) -> dict[str, object]:
+    """The source raster with the measured geometry drawn BACK on it, as a base64 PNG.
+
+    Boxes (component bboxes) in blue, straight runs in red, traced silhouettes in green: the
+    way to CHECK a measurement visually instead of trusting it. Decode `png_base64` and look
+    at the image.
+
+    Returns:
+        ``{width, height, png_base64, components, segments, paths}``.
+    """
+    return ops.raster_overlay(
+        source,
+        colours=colours,
+        tolerance=tolerance,
+        min_area=min_area,
+        simplify=simplify,
+        max_shapes=max_shapes,
+    )
+
+
+@profile_tool  # touches no session state: no session_id
 def measure_text(
     content: str,
     style: ShapeStyle | None = None,

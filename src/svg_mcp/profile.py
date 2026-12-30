@@ -31,6 +31,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "add_line",
         "add_arrow",
         "add_arrows",
+        "add_arrow_on_path",
         "edit_arrow",
         "add_path",
         "add_paths",
@@ -90,10 +91,15 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "add_svg_embed",
         # text / math
         "measure_text",
+        "list_theme_tokens",
         "text_to_path",
         "list_fonts",
         "add_math",
         "add_attribution",
+        # raster measurement (before redrawing a diagram)
+        "raster_geometry",
+        "trace_raster",
+        "raster_overlay",
         # quality
         "audit_document",
         "validate_svg",

@@ -165,6 +165,11 @@ from .paths import (
     path_to_relative,
     path_transform,
 )
+from .raster import (
+    raster_geometry,
+    raster_overlay,
+    trace_raster,
+)
 from .resources import (
     FePrimitive,
     add_arrow_on_path,
@@ -475,4 +480,7 @@ __all__ = [
     "set_theme_variant",
     "sync_theme",
     "unload_theme",
+    "raster_geometry",
+    "raster_overlay",
+    "trace_raster",
 ]
