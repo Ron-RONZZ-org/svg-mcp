@@ -78,7 +78,9 @@ jobs:
   # and MCP_DEPLOY_USER, and the secret MCP_DEPLOY_SSH_KEY.
   deploy:
     needs: image
-    if: github.ref == 'refs/heads/main' && vars.MCP_DEPLOY_ENABLED == 'true'
+    # Explicit status function: the implicit success() is false because the
+    # `tests` job is skipped on a push to main, which silently skipped deploy.
+    if: ${{ !cancelled() && needs.image.result == 'success' && github.ref == 'refs/heads/main' && vars.MCP_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to ronzz-linux-server-2
