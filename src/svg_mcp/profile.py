@@ -18,6 +18,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "load_theme",
         "set_theme_variant",
         "set_background",
+        "set_canvas",
         "list_documents",
         "current_context",
         "export_svg",
@@ -52,8 +53,12 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "delete_node",
         "delete_nodes",
         "edit_text",
+        "edit_texts",
         "edit_text_block",
         "restyle",
+        "restyle_matching",
+        "bake_transforms",
+        "bake_markers",
         "find",
         "outline",
         "describe_node",
@@ -118,8 +123,12 @@ svg-mcp is the illustration toolkit. Build the figure with tool calls; never han
   built-in credit at centre-bottom (two links: the File: page and the licence deed). Pass
   `source_line` for a completely redrawn port and `lead="Adapted from … by"` for a derivative.
 - A theme's `[type_scale]` drives text/label/math size from the canvas; an explicit size wins.
-- Revise in place: `edit_text` rewrites a label, `restyle` changes its paint; `delete_node` /
-  `delete_nodes` remove a node outright. Never hide an unwanted node with a near-zero scale —
+- Revise in place: `edit_text`/`edit_texts` rewrite labels, `restyle` changes a node's paint,
+  `restyle_matching` bulk-recolours every node matching a style/attribute predicate (`find`
+  shares the predicates); `delete_node` / `delete_nodes` remove a node outright.
+- Adapting imported SVG: `bake_transforms` folds translated text back into x/y, `bake_markers`
+  materialises marker dots/arrowheads as real geometry, `set_canvas` extends or scales the
+  canvas (and repaints the ground). Never hide an unwanted node with a near-zero scale —
   it stays in the file and keeps tripping the audit.
 - Layout: put content in `add_section(layout=...)` groups (`parent=<section>` on constructors) then
   call `reflow_layout`; override a node with `edit_section` / `pin_node` instead of coordinates.

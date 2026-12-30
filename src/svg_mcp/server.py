@@ -127,6 +127,7 @@ from .render import (
     write_render_file,
 )
 from .render.base import RenderRequest, RenderResult
+from .render.crop import crop_svg as _crop_svg
 from .render.feedback import MCPImage
 from .render.filmstrip import compose_frames as _compose_frames
 from .schemas import FilterPrimitive, GradientStop, ShapeStyle
@@ -698,6 +699,58 @@ class StyleEdit(BaseModel):
     replace: bool = False
 
 
+class StrokeWidthRange(BaseModel):
+    """Range predicate for `stroke_width` in find/restyle_matching."""
+
+    lt: float | None = None
+    lte: float | None = None
+    gt: float | None = None
+    gte: float | None = None
+    eq: float | None = None
+
+
+class StyleWhere(BaseModel):
+    """Selection predicate shared by `find` and `restyle_matching`."""
+
+    types: list[str] | None = None
+    name: str | None = None
+    name_contains: str | None = None
+    has_class: str | None = None
+    within: str | None = None
+    fill: str | None = None
+    stroke: str | None = None
+    paint: str | None = None
+    stroke_width: float | StrokeWidthRange | None = None
+    attrs: dict[str, str] | None = None
+
+
+class TextEditSpec(BaseModel):
+    """One node's edit for the batch form of `edit_text`."""
+
+    target: str
+    content: str | None = None
+    x: float | None = None
+    y: float | None = None
+    style: ShapeStyle | None = None
+    transform: str | None = None
+
+
+class RenderCrop(BaseModel):
+    """Crop rectangle in SVG user units for `render_document` / `render_svg`."""
+
+    x: float = 0.0
+    y: float = 0.0
+    width: float
+    height: float
+
+
+class RenderZoom(BaseModel):
+    """Zoom window for `render_document` / `render_svg` (`factor` around `center`)."""
+
+    factor: float
+    center: list[float] | None = None
+
+
 class RectSpec(BaseModel):
     """One rectangle for the bulk `add_rects` tool."""
 
@@ -914,6 +967,9 @@ def import_svg(
 
     Provide the source EITHER inline via `svg` OR from a file via `path` (preferred for large
     documents — avoids inlining the whole string).
+
+    XML declaration and DOCTYPEs in import targets are tolerated. However, DOCTYPE will be
+    stripped during sanitisation.
 
     By default this opens a NEW document. Pass `document_id` to load the SVG INTO that open
     document instead — same `document_id`, same live-preview page, same resource URIs —
@@ -2396,6 +2452,35 @@ def edit_text(
 
 @tool
 @emits_change
+def edit_texts(*, document_id: str, edits: list[TextEditSpec]) -> list[dict[str, str | None]]:
+    """Batch form of `edit_text`: apply many `<text>`/`<tspan>` edits in ONE call.
+
+    All targets are validated as text/tspan nodes before anything changes, so a bad target
+    aborts the batch with no partial edits.
+
+    Args:
+        edits: A list of `{target, content?, x?, y?, style?, transform?}` objects.
+    """
+    doc = _doc(document_id)
+    refs = ops.edit_texts(
+        doc,
+        [
+            ops.TextEdit(
+                target=edit.target,
+                content=edit.content,
+                x=edit.x,
+                y=edit.y,
+                style=_style(edit.style),
+                transform=edit.transform,
+            )
+            for edit in edits
+        ],
+    )
+    return [ref.as_dict() for ref in refs]
+
+
+@tool
+@emits_change
 def add_text_block(
     *,
     document_id: str,
@@ -2790,6 +2875,103 @@ def restyle(
     if target is None or style is None:
         raise ValueError("restyle needs either target+style, or edits")
     return ops.restyle(doc, target, style.to_style_dict(), replace=replace).as_dict()
+
+
+@tool
+@emits_change
+def restyle_matching(
+    *,
+    document_id: str,
+    where: StyleWhere | None = None,
+    targets: list[str] | None = None,
+    map: dict[str, str] | None = None,
+    set: ShapeStyle | None = None,
+    remove: list[str] | None = None,
+    include_defs: bool = False,
+    dry_run: bool = False,
+) -> dict[str, object]:
+    """Restyle every node matching a style/attribute predicate (bulk recolour / edit).
+
+    Select nodes with `where` (same predicates as `find`) or explicit `targets`, then mutate
+    their OWN presentation declarations:
+      - `map` remaps paint values (fill, stroke, stop-color, colour, …): any paint property whose
+        canonical value is a key becomes the mapped value;
+      - `set` merges presentation properties (like `restyle`; paint shorthands are resolved);
+      - `remove` deletes the named presentation keys (marker-*, font-*, etc.).
+    Geometry and identity attributes (d, points, transform, id, href, data-*, aria-*) are
+    protected and refused in `remove`. Use `dry_run=true` to preview counts without mutating.
+
+    `attrs` predicates match raw attributes (or presentation style keys) as exact strings or
+    shell-style globs (e.g. `{"marker-end": "url(#*)"}`). Set `include_defs=true` to reach
+    `<defs>` content such as gradient stops and marker paths.
+
+    Returns `{matched, changed, by_key, nodes (first 50 changed ids), skipped, dry_run}`.
+    """
+    where_dict: dict[str, object] | None = None
+    if where is not None:
+        where_dict = where.model_dump(exclude_none=True)
+        stroke_width = where_dict.get("stroke_width")
+        if isinstance(stroke_width, StrokeWidthRange):
+            where_dict["stroke_width"] = stroke_width.model_dump(exclude_none=True)
+    return ops.restyle_matching(
+        _doc(document_id),
+        where=where_dict,
+        targets=targets,
+        paint_map=map,
+        set_style=_style(set),
+        remove=remove,
+        include_defs=include_defs,
+        dry_run=dry_run,
+    )
+
+
+@tool
+@emits_change
+def bake_transforms(
+    *,
+    document_id: str,
+    targets: list[str] | None = None,
+    text_only: bool = False,
+) -> dict[str, object]:
+    """Fold translation-only transforms into x/y attributes and clear the `transform`.
+
+    Handy after importing artwork whose text sits under `translate(dx,dy)`: it rewrites the
+    element's x/y (and a `<text>`'s `<tspan>` x/y, `<rect>`/`<use>`/`<image>` x/y,
+    `<circle>`/`<ellipse>` cx/cy, `<line>` endpoints) by the translation so the node keeps its
+    exact position with a clean, transform-free coordinate. Path-like geometry is skipped with
+    a reason, as are non-translation transforms.
+
+    Args:
+        targets: Nodes to process; omit to sweep every translated element (defs excluded).
+        text_only: Restrict the sweep to `<text>`/`<tspan>` nodes.
+
+    Returns: `{baked, nodes: [{id, tag, dx, dy}], skipped: [{id, reason}]}`.
+    """
+    return ops.bake_transforms(_doc(document_id), targets=targets, text_only=text_only)
+
+
+@tool
+@emits_change
+def bake_markers(
+    *,
+    document_id: str,
+    targets: list[str] | None = None,
+    prune: bool = True,
+) -> dict[str, object]:
+    """Materialise `marker-start/mid/end` references as real geometry, replacing the markers.
+
+    Each marker instance becomes a `<g data-baked-marker="…">` clone (with anchor, orientation,
+    stroke-width scaling, refX/refY and viewBox mapping applied) placed right after the
+    referencing shape, and the marker properties are removed from the shape. Use before
+    recolouring or auditing imported artwork whose dots/arrowheads live in `<defs>`.
+
+    Args:
+        targets: Shapes to process; omit to sweep every shape that uses markers.
+        prune: Delete marker definitions no longer referenced anywhere (default true).
+
+    Returns: `{baked, nodes: [group ids], skipped: [{node, reason}], pruned: [marker ids]}`.
+    """
+    return ops.bake_markers(_doc(document_id), targets=targets, prune=prune)
 
 
 # --- in-place geometry edits (mirror the add_* constructors) ----------------
@@ -6990,6 +7172,45 @@ def resize_document(
     )
 
 
+@tool
+@emits_change
+def set_canvas(
+    *,
+    document_id: str,
+    width: float | None = None,
+    height: float | None = None,
+    viewbox: str | list[float] | None = None,
+    mode: Literal["extend", "scale"] = "extend",
+    anchor: Literal["center", "top-left"] = "center",
+    repaint_ground: bool = True,
+) -> dict[str, object]:
+    """Set the canvas rectangle (viewBox / viewport) without moving content.
+
+    Modes:
+      - `extend` (default): grow/reposition the canvas in user units around existing content
+        (coordinates stay put). Give `width`/`height` for the new user-space box — `anchor`
+        "center" keeps the old box centred (equal margins on opposite sides), "top-left" keeps
+        the origin — or pass an explicit `viewbox` (four numbers or "x y w h" string). The root
+        `width`/`height` viewport defaults to the box size (1:1) unless given explicitly.
+      - `scale`: keep the current viewBox and set the viewport `width`/`height` (both required)
+        so the artwork scales to that pixel size. An explicit `viewbox` overrides the frame.
+
+    `repaint_ground=true` (default) repaints an existing ground rect to cover the new canvas,
+    preserving its previous explicit fill colour if it had one.
+
+    Returns: `{width, height, viewBox, ground_id}`.
+    """
+    return ops.set_canvas(
+        _doc(document_id),
+        width=width,
+        height=height,
+        viewbox=viewbox,
+        mode=mode,
+        anchor=anchor,
+        repaint_ground=repaint_ground,
+    )
+
+
 # --- selectors -------------------------------------------------------------
 
 
@@ -7002,8 +7223,20 @@ def find(
     name_contains: str | None = None,
     has_class: str | None = None,
     within: str | None = None,
+    include_defs: bool = False,
+    fill: str | None = None,
+    stroke: str | None = None,
+    paint: str | None = None,
+    stroke_width: float | StrokeWidthRange | None = None,
+    attrs: dict[str, str] | None = None,
 ) -> list[dict[str, str | None]]:
     """Find visual nodes matching ALL of the given predicates. Use to locate nodes to act on.
+
+    Paint predicates compare the node's specified fill/stroke (own declarations plus inherited
+    values) after canonicalisation (`#abc` == `#AABBCC`); `paint` matches either fill or stroke.
+    `stroke_width` accepts an exact number or a range `{lt, lte, gt, gte, eq}`. `attrs` matches
+    raw attributes (or presentation style keys) as exact strings or globs, e.g.
+    `{"marker-end": "url(#*)"}`.
 
     Args:
         types: Restrict to these SVG tags, e.g. ["rect", "path"].
@@ -7011,10 +7244,19 @@ def find(
         name_contains: Substring match on the friendly name.
         has_class: Match nodes carrying this CSS class (see define_style/apply_styles).
         within: Restrict the search to this subtree (id or name).
+        include_defs: Also search inside `<defs>` (gradient stops, marker paths, …).
+        fill: Match specified fill (CSS colour or `none`, canonicalised).
+        stroke: Match specified stroke (CSS colour or `none`, canonicalised).
+        paint: Match any paint-valued property (fill, stroke, stop-color, colour, …).
+        stroke_width: Match stroke-width (exact number or `{lt,lte,gt,gte,eq}` range).
+        attrs: Attribute/style-key predicates (exact value or glob pattern).
 
     Returns:
-        A list of matching {id, tag, name}.
+        A list of compact rows `{id, tag, name, parent, fill, stroke, stroke_width}`.
     """
+    width_predicate: object | None = stroke_width
+    if isinstance(stroke_width, StrokeWidthRange):
+        width_predicate = stroke_width.model_dump(exclude_none=True)
     return _find(
         _doc(document_id),
         types=types,
@@ -7022,6 +7264,12 @@ def find(
         name_contains=name_contains,
         has_class=has_class,
         within=within,
+        include_defs=include_defs,
+        fill=fill,
+        stroke=stroke,
+        paint=paint,
+        stroke_width=width_predicate,
+        attrs=attrs,
     )
 
 
@@ -7275,6 +7523,8 @@ def render_document(
     path: str | None = None,
     at: float | None = None,
     no_remote_content: bool | None = None,
+    crop: RenderCrop | None = None,
+    zoom: RenderZoom | None = None,
 ) -> list[str | MCPImage]:
     """Render a document to a raster image so you can SEE the current result and iterate.
 
@@ -7291,6 +7541,10 @@ def render_document(
         at: Render the document at this time (seconds) into its animation instead of its base
             state. resvg runs no CSS animations or SMIL, so this bakes the tracks at `at` first;
             for judging motion across time use `render_filmstrip`.
+        crop: Render only the rectangle `{x, y, width, height}` in user units (e.g. to inspect a
+            detail without cropping the document).
+        zoom: Render a zoomed window `{factor, center?}` (factor > 1 zooms in; center defaults to
+            the canvas centre). Pass either `crop` or `zoom`, not both.
 
     Returns:
         A short text summary (with the file path when `path` was given) plus the rendered PNG
@@ -7311,6 +7565,12 @@ def render_document(
             max_bytes=_get_settings().remote_max_bytes,
         )
         notes.extend(note for note in remote_notes if note not in notes)
+    if crop is not None or zoom is not None:
+        svg = _crop_svg(
+            svg,
+            crop=crop.model_dump() if crop is not None else None,
+            zoom=zoom.model_dump() if zoom is not None else None,
+        )
     renderer = get_renderer(backend)
     result = renderer.render(RenderRequest(svg=svg, scale=scale, background=background))
     feedback = build_feedback(result)
@@ -7585,6 +7845,8 @@ def render_svg(
     background: str | None = None,
     backend: str | None = None,
     no_remote_content: bool | None = None,
+    crop: RenderCrop | None = None,
+    zoom: RenderZoom | None = None,
 ) -> list[str | MCPImage]:
     """Rasterize a raw SVG string directly, without creating a document.
 
@@ -7597,6 +7859,8 @@ def render_svg(
         height: Explicit output height in px (overrides scale).
         background: Optional CSS background color; omit for transparent.
         backend: Render backend name; omit for the default (resvg).
+        crop: Render only `{x, y, width, height}` in SVG user units.
+        zoom: Render a zoomed window `{factor, center?}` around the canvas centre.
 
     Returns:
         A short text summary plus the rendered PNG image (base64).
@@ -7609,6 +7873,12 @@ def render_svg(
             policy,
             timeout=_get_settings().remote_fetch_timeout_s,
             max_bytes=_get_settings().remote_max_bytes,
+        )
+    if crop is not None or zoom is not None:
+        svg = _crop_svg(
+            svg,
+            crop=crop.model_dump() if crop is not None else None,
+            zoom=zoom.model_dump() if zoom is not None else None,
         )
     renderer = get_renderer(backend)
     result = renderer.render(
@@ -7960,23 +8230,23 @@ def add_attribution(
     margin: float | None = None,
     name: str = "attribution",
     keep_size: bool = False,
+    wrap: bool = True,
 ) -> dict[str, object]:
     """Place the artwork's built-in credit at centre-bottom, replacing any previous block.
 
-    The credit is one caption line with two links: ``{lead} {author}`` links to the file's
-    ``File:`` page, and ``{licence}`` links to the licence deed. All four credit fields are
-    caller-supplied — there are no organisation-specific defaults. ``author`` is required;
-    a derivative port passes the original licence in ``licence`` and ``lead="Adapted from
-    Author (Year) by"``. A completely redrawn port puts ``Data: Author (Year), retrieved from
-    …`` in ``source_line`` (one plain line above the credit) and keeps ``lead`` at
-    "Illustration by".
+    The credit carries two links: ``{lead} {author}`` links to the file's ``File:`` page and
+    ``{licence}`` links to the licence deed. All four credit fields are caller-supplied — there
+    are no organisation-specific defaults. ``author`` is required; a derivative port passes the
+    original licence in ``licence`` and ``lead="Adapted from Author (Year) by"``. A completely
+    redrawn port puts ``Data: Author (Year), retrieved from …`` in ``source_line`` (one plain
+    line above the credit) and keeps ``lead`` at "Illustration by".
 
     The line is marked ``data-attribution`` as chrome, so the audit's collision checks skip
-    it. It is measured against the canvas and shrunk to fit the caption scale; a canvas too
-    narrow for even the smallest size is refused. With ``keep_size=True`` the credit is never
-    shrunk — a canvas too narrow for it at the caption size is refused instead, naming the
-    width it needs (a credit set smaller than the figure's captions is a canvas too narrow, and
-    the audit warns about it as ``credit-size``). The links are inert when the wiki renders the
+    it. It is measured against the canvas at the theme's caption size. When one line is too
+    wide, `wrap` (default true) breaks the credit at word boundaries into multiple lines at the
+    caption size instead of shrinking it; `wrap=false` shrinks to fit instead. With
+    ``keep_size=True`` the credit is never shrunk — it wraps, and is refused only when even a
+    wrapped line cannot fit at the caption size. The links are inert when the wiki renders the
     SVG inside an ``<img>``; they work in the exported file.
 
     Args:
@@ -7994,13 +8264,15 @@ def add_attribution(
         margin: Distance from the bottom edge in user units; defaults to 3% of the smaller
             canvas side (at least 8 units).
         name: Friendly name for the credit group.
-        keep_size: Refuse to shrink the credit below the theme's caption size: a canvas too
-            narrow to hold the credit at that size is an error naming the width it needs.
+        keep_size: Refuse to shrink the credit below the theme's caption size (wrapping is
+            used when needed; refusal only when a wrapped line cannot fit).
+        wrap: Wrap the credit onto multiple lines at the caption size when one line is too
+            wide (default true); false shrinks it to fit instead.
 
     Returns:
-        The group's {id, name, tag}, the credit/source node ids, the rendered text, its
-        position, `size` (what it was drawn at) and `caption_size` (what the caption scale
-        asks for — equal unless the credit had to be shrunk), and the two link targets.
+        The group's {id, name, tag}, the credit/source node ids, the rendered text, `lines`
+        (the credit's wrapped lines), its position, `size` (what it was drawn at) and
+        `caption_size` (what the caption scale asks for), and the two link targets.
     """
     doc = _doc(document_id)
     return _add_attribution(
@@ -8014,6 +8286,7 @@ def add_attribution(
         margin=margin,
         name=name,
         keep_size=keep_size,
+        wrap=wrap,
     )
 
 

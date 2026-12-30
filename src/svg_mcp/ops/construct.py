@@ -12,7 +12,9 @@ import bisect
 import json
 import math
 import mimetypes
+import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import inkex
@@ -1276,6 +1278,52 @@ def edit_text(
     )
 
 
+@dataclass(slots=True)
+class TextEdit:
+    """One in-place text edit for the batch form of ``edit_text``."""
+
+    target: str
+    content: str | None = None
+    x: float | None = None
+    y: float | None = None
+    style: Style | None = None
+    transform: str | None = None
+
+
+def edit_texts(doc: Document, edits: list[TextEdit]) -> list[NodeRef]:
+    """Apply several in-place ``<text>``/``<tspan>`` edits in one call (batch ``edit_text``).
+
+    All targets are resolved and validated as text/tspan nodes BEFORE anything is changed, so a
+    bad target aborts the batch without partial edits.
+    """
+    elements: list[BaseElement] = []
+    for edit in edits:
+        element = doc.resolve(edit.target)
+        if not isinstance(element, (inkex.TextElement, inkex.Tspan)):
+            raise InvalidArgument(
+                f"{edit.target!r} is a <{element.TAG}>, not text; "
+                "edit_text needs a text or tspan node"
+            )
+        elements.append(element)
+    results: list[NodeRef] = []
+    for edit, element in zip(edits, elements, strict=True):
+        if edit.content is not None:
+            element.text = edit.content
+        if edit.x is not None:
+            element.set("x", edit.x)
+        if edit.y is not None:
+            element.set("y", edit.y)
+        _merge_style_and_transform(doc, element, edit.style, edit.transform)
+        results.append(
+            NodeRef(
+                id=str(element.get_id()),
+                tag=str(element.TAG),
+                name=getattr(element, "label", None),
+            )
+        )
+    return results
+
+
 _LINE_HEIGHT_ATTR = "data-line-height"
 
 
@@ -1539,10 +1587,52 @@ def add_image(
     )
 
 
+_XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
+_DOCTYPE = re.compile(r"<!DOCTYPE[^>\[]*(?:\[[\s\S]*?\])?\s*>", re.IGNORECASE)
+_ENTITY_DECL = re.compile(r"<!ENTITY\b", re.IGNORECASE)
+
+
+def _decode_svg_bytes(raw: bytes) -> str:
+    """Decode SVG bytes honouring a UTF-8 BOM or the XML declaration's encoding."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig")
+    head = raw[:400].decode("ascii", errors="ignore")
+    match = re.match(r"\s*<\?xml[^>]*encoding\s*=\s*[\"']([\w.\-]+)[\"']", head, re.IGNORECASE)
+    encoding = match.group(1) if match else "utf-8"
+    try:
+        return raw.decode(encoding, errors="replace")
+    except LookupError:
+        return raw.decode("utf-8", errors="replace")
+
+
+def sanitize_svg_text(text: str) -> tuple[str, list[str]]:
+    """Sanitise imported SVG text for parsing.
+
+    XML declaration and DOCTYPEs in import targets are tolerated. However, DOCTYPE will be
+    stripped during sanitisation. Entity declarations are refused (no DTD/entity expansion is
+    performed). Returns ``(clean_text, notes)``.
+    """
+    notes: list[str] = []
+    if text.startswith("\ufeff"):
+        text = text.lstrip("\ufeff")
+    declaration = _XML_DECL.match(text)
+    if declaration is not None:
+        text = text[declaration.end() :]
+    if _DOCTYPE.search(text):
+        text = _DOCTYPE.sub("", text)
+        notes.append("DOCTYPE stripped during sanitisation")
+    if _ENTITY_DECL.search(text):
+        raise InvalidArgument("SVG <!ENTITY> declarations are not supported (import refused)")
+    return text.lstrip("\r\n"), notes
+
+
 def load_svg_document(*, svg: str | None = None, path: str | None = None) -> Document:
     """Build a :class:`Document` from SVG source given inline ``svg`` OR a file ``path``.
 
     Exactly one source must be provided. Reading from a path is preferred for large documents.
+
+    XML declaration and DOCTYPEs in import targets are tolerated. However, DOCTYPE will be
+    stripped during sanitisation.
 
     Themes the document was stamped with at serialize time (`data-svgmcp-themes`) are
     re-materialized on import, so new facades hook the same theme they did before the round
@@ -1551,9 +1641,14 @@ def load_svg_document(*, svg: str | None = None, path: str | None = None) -> Doc
     """
     if (svg is None) == (path is None):
         raise InvalidArgument("provide exactly one of svg or path")
-    text = Path(path).read_text(encoding="utf-8") if path is not None else svg
-    assert text is not None  # narrowed by the xor check above
+    if path is not None:
+        text = _decode_svg_bytes(Path(path).read_bytes())
+    else:
+        assert svg is not None
+        text = svg
+    text, sanitize_notes = sanitize_svg_text(text)
     document = Document.from_svg(text)
+    document.import_notes.extend(sanitize_notes)
     # Deferred import — `ops.themes` reaches back into this module the way `ops.annotate` does.
     from .themes import reinstate_themes
 

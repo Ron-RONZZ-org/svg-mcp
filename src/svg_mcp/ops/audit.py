@@ -48,6 +48,16 @@ def _local(tag: object) -> str:
     return str(tag).rsplit("}", 1)[-1]
 
 
+def _inside_defs(element: object) -> bool:
+    """True when the node lives under ``<defs>`` (template geometry, not rendered content)."""
+    node = getattr(element, "getparent", lambda: None)()
+    while node is not None:
+        if _local(getattr(node, "tag", "")) == "defs":
+            return True
+        node = getattr(node, "getparent", lambda: None)()
+    return False
+
+
 def _viewbox(doc: Document) -> tuple[float, float, float, float] | None:
     """The canvas rectangle ``(min_x, min_y, width, height)``: the frame everything is
     checked in."""
@@ -403,6 +413,10 @@ def audit_document(
     for element in doc.svg.iter():
         tag = _local(element.tag)
         node_id = element.get("id")
+        if tag == "defs" or _inside_defs(element):
+            # Definition geometry (markers, gradients, symbols) is template content in local
+            # coordinates; it is never on the canvas until instantiated, so bounds checks skip it.
+            continue
         if tag in _TEXT_TAGS:
             if element.get("data-attribution") == "1":
                 # The built-in credit is chrome: collision checks ignore it, like the ground.

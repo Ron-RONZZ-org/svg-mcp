@@ -5,7 +5,7 @@ from __future__ import annotations
 import inkex
 from inkex import BaseElement
 
-from ..model.document import Document
+from ..model.document import GROUND_ATTR, Document
 from ..model.errors import InvalidArgument
 from ..model.handles import NodeRef
 
@@ -197,3 +197,127 @@ def resize_document(
     else:
         raise InvalidArgument(f"unknown resize mode {mode!r}; choices: plain, scale, fit")
     return {"width": svg.get("width"), "height": svg.get("height"), "viewBox": svg.get("viewBox")}
+
+
+def _parse_viewbox(
+    value: str | list[float] | tuple[float, ...],
+) -> tuple[float, float, float, float]:
+    """Parse an explicit viewBox given as four numbers or a space/comma separated string."""
+    if isinstance(value, str):
+        parts = [part for part in value.replace(",", " ").split() if part]
+        if len(parts) != 4:
+            raise InvalidArgument(f"viewBox must have four numbers, got {value!r}")
+        try:
+            numbers = [float(part) for part in parts]
+        except ValueError as exc:
+            raise InvalidArgument(f"invalid viewBox {value!r}: {exc}") from exc
+    else:
+        numbers = [float(part) for part in value]
+        if len(numbers) != 4:
+            raise InvalidArgument(f"viewBox must have four numbers, got {len(numbers)}")
+    if numbers[2] <= 0 or numbers[3] <= 0:
+        raise InvalidArgument("viewBox width and height must be positive")
+    return numbers[0], numbers[1], numbers[2], numbers[3]
+
+
+def set_canvas(
+    doc: Document,
+    *,
+    width: float | None = None,
+    height: float | None = None,
+    viewbox: str | list[float] | tuple[float, ...] | None = None,
+    mode: str = "extend",
+    anchor: str = "center",
+    repaint_ground: bool = True,
+) -> dict[str, object]:
+    """Set the canvas rectangle (viewBox and/or viewport size) without touching content.
+
+    Modes:
+      - ``extend`` (default): the canvas grows/repositions in user space around existing content
+        (content coordinates stay put). Give ``width``/``height`` for the new user-space box;
+        ``anchor="center"`` keeps the old box centred in the new one (it extends equally on
+        opposite sides), while ``anchor="top-left"`` keeps the old origin. Alternatively pass an
+        explicit ``viewbox`` (four numbers or a string) to set the user-space rectangle exactly.
+      - ``scale``: keep the current viewBox and change the viewport ``width``/``height`` so the
+        artwork scales to the new pixel size (both required).
+
+    In both modes the root ``width``/``height`` viewport defaults to the user-space box size
+    (1:1) unless given explicitly. When ``repaint_ground`` is true (default) an existing ground
+    rect is repainted to cover the new canvas (keeping its previous explicit colour, if any).
+
+    Returns ``{width, height, viewBox, ground_id}`` (``ground_id`` is None without a ground).
+    """
+    if mode not in ("extend", "scale"):
+        raise InvalidArgument(f"unknown set_canvas mode {mode!r}; choices: extend, scale")
+    if anchor not in ("center", "top-left"):
+        raise InvalidArgument(f"unknown anchor {anchor!r}; choices: center, top-left")
+    svg = doc.svg
+    current = doc.viewbox()
+    if mode == "scale":
+        if width is None or height is None:
+            raise InvalidArgument("set_canvas mode='scale' needs both width and height")
+        if viewbox is not None:
+            vx, vy, vw, vh = _parse_viewbox(viewbox)
+            svg.set("viewBox", f"{_num(vx)} {_num(vy)} {_num(vw)} {_num(vh)}")
+        elif current is not None:
+            svg.set(
+                "viewBox",
+                f"{_num(current[0])} {_num(current[1])} {_num(current[2])} {_num(current[3])}",
+            )
+        else:
+            raise InvalidArgument("set_canvas mode='scale' needs an existing canvas or a viewbox")
+        svg.set("width", _num(width))
+        svg.set("height", _num(height))
+    else:
+        if viewbox is not None:
+            vx, vy, vw, vh = _parse_viewbox(viewbox)
+            if width is None:
+                width = vw
+            if height is None:
+                height = vh
+        else:
+            if width is None and height is None:
+                raise InvalidArgument(
+                    "set_canvas mode='extend' needs width, height, or an explicit viewbox"
+                )
+            if current is None:
+                old_x, old_y, old_w, old_h = 0.0, 0.0, 0.0, 0.0
+            else:
+                old_x, old_y, old_w, old_h = current
+            vw = float(width) if width is not None else old_w
+            vh = float(height) if height is not None else old_h
+            if vw <= 0 or vh <= 0:
+                raise InvalidArgument("canvas width and height must be positive")
+            if anchor == "center":
+                vx = old_x - (vw - old_w) / 2.0
+                vy = old_y - (vh - old_h) / 2.0
+            else:
+                vx, vy = old_x, old_y
+            width, height = vw, vh
+        svg.set("viewBox", f"{_num(vx)} {_num(vy)} {_num(vw)} {_num(vh)}")
+        svg.set("width", _num(float(width)))
+        svg.set("height", _num(float(height)))
+
+    ground_id: str | None = None
+    if repaint_ground:
+        ground = next(
+            (element for element in doc.svg.iter() if element.get(GROUND_ATTR) == "1"), None
+        )
+        if ground is not None:
+            color: str | None = None
+            raw_style = str(ground.get("style") or "")
+            for part in raw_style.split(";"):
+                if part.strip().lower().startswith("fill:"):
+                    color = part.split(":", 1)[1].strip()
+            if ground.get("fill") is not None:
+                color = str(ground.get("fill"))
+            from .background import set_background
+
+            ref = set_background(doc, color=color)
+            ground_id = ref.id
+    return {
+        "width": svg.get("width"),
+        "height": svg.get("height"),
+        "viewBox": svg.get("viewBox"),
+        "ground_id": ground_id,
+    }

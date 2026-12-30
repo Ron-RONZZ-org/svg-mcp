@@ -46,6 +46,16 @@ fork adds:
   canvas-relative `[type_scale]` (text/label/math size from `min(canvas)`, not a fixed px ramp).
 - **`set_background`** — a full-canvas `.ground` rect painted by the theme's `--canvas` (so it
   follows the variant), marked as scenery so label collision and the audit ignore it.
+- **Import/adapt toolkit** — `find` gained paint predicates (`fill`/`stroke`/`paint`,
+  `stroke_width` exact or range, attribute globs, `include_defs`); `restyle_matching` bulk-maps
+  paint values / sets / removes presentation keys on every match; `edit_texts` batches text
+  edits; `bake_transforms` folds translation transforms into x/y; `bake_markers` materialises
+  marker instances as real geometry and prunes unreferenced marker defs; `set_canvas`
+  extends/scales the canvas and repaints the ground; `import_svg` tolerates an XML declaration
+  and strips DOCTYPE during sanitisation; `add_attribution(wrap=true)` wraps the credit at
+  caption size instead of shrinking it; `render_document`/`render_svg` accept `crop`/`zoom`.
+  `audit_document` skips `<defs>` template geometry in canvas checks; text bboxes resolve CSS
+  generic font families (sans-serif/serif/monospace) to installed faces.
 - **Motion** — `add_animation` / `add_smil_animation` / `list_animations` /
   `delete_animation` / `render_filmstrip` / `render_document(at=…)`. A track registry on the
   document emits the `@keyframes` block, the inline binding and the SMIL children, and bakes a

@@ -27,10 +27,75 @@ SVG_NS = "http://www.w3.org/2000/svg"
 _BOTTOM_MARGIN_RATIO = 0.03
 #: … but never closer than this many user units.
 _MIN_BOTTOM_MARGIN = 8.0
-#: Baseline-to-baseline distance for a wrapped source line, in caption sizes.
+#: Baseline-to-baseline distance for a wrapped line, in caption sizes.
 _LINE_SPACING = 1.4
 #: The stylesheet caption size, used when the theme declares no canvas-relative scale.
 _FALLBACK_CAPTION_SIZE = 10.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Line:
+    """One measured line of the credit, with its character range in the full credit string."""
+
+    start: int
+    end: int
+    text: str
+
+
+def _caption_font(doc: Document) -> tuple[str, float]:
+    """The caption theme's font family and canvas-relative caption size."""
+    theme = serving_theme(doc, "caption")
+    family_token = theme.tokens.get("--font", "Liberation Serif, serif")
+    family = family_token.split(",")[0].strip().strip("'\"") or "Liberation Serif"
+    base_size = canvas_scale_size(doc, "caption", "caption") or _FALLBACK_CAPTION_SIZE
+    return family, base_size
+
+
+def _measure(family: str, size: float, text: str) -> float:
+    try:
+        return float(measure_text(text, font_family=family, font_size=size)[0])
+    except FontNotFound as exc:
+        raise InvalidArgument(f"cannot measure the attribution text: {exc}") from exc
+
+
+def _wrap_lines(full_line: str, family: str, size: float, max_width: float) -> list[_Line] | None:
+    """Greedy word-wrap ``full_line`` at spaces so each line fits ``max_width`` at ``size``.
+
+    Returns None when a single word is wider than ``max_width`` (the caller falls back to
+    shrinking). Character ranges retain the breaking space at the end of the preceding line so
+    concatenating the line texts reproduces ``full_line`` exactly.
+    """
+    if not full_line.strip():
+        return [_Line(0, len(full_line), full_line)]
+    ranges: list[_Line] = []
+    start = 0
+    n = len(full_line)
+    while start < n:
+        if full_line[start] == " ":
+            start += 1
+            continue
+        end = start
+        last_fit = -1
+        while end <= n:
+            candidate_end = end
+            while candidate_end < n and full_line[candidate_end] != " ":
+                candidate_end += 1
+            candidate = full_line[start:candidate_end]
+            if _measure(family, size, candidate.strip()) <= max_width:
+                last_fit = candidate_end
+                end = candidate_end + 1
+                if candidate_end >= n:
+                    break
+            else:
+                break
+        if last_fit <= start:
+            return None
+        line_end = last_fit
+        if line_end < n and full_line[line_end] == " ":
+            line_end += 1  # keep the breaking space at the end of the previous line
+        ranges.append(_Line(start, line_end, full_line[start:line_end]))
+        start = line_end
+    return ranges or None
 
 
 def add_attribution(
@@ -45,6 +110,7 @@ def add_attribution(
     margin: float | None = None,
     name: str = "attribution",
     keep_size: bool = False,
+    wrap: bool = True,
 ) -> dict[str, object]:
     """Place the credited line at centre-bottom; replace any previous attribution block.
 
@@ -55,14 +121,15 @@ def add_attribution(
     ``source_line`` (one or more lines) is plain text above the credit, e.g. the completely
     redrawn port's ``Data: Author (Year), retrieved from …``.
 
-    The credit is one caption line with two links: the first wraps ``{lead} {author}`` and
-    points at ``file_url``; the second wraps ``licence`` and points at ``licence_url``. It is
-    measured against the canvas and shrunk to fit; a canvas too narrow to hold it is refused.
-    With ``keep_size=True`` it is NOT shrunk: a canvas too narrow for the credit at the theme's
-    caption size is refused instead, naming the width it would need (a credit that fits only by
-    going smaller than the figure's captions is a canvas that is too narrow).
-    Links are inert when the wiki serves the SVG inside an ``<img>``; they work in the exported
-    file.
+    The credit has two links: the first wraps ``{lead} {author}`` and points at ``file_url``;
+    the second wraps ``licence`` and points at ``licence_url``. It is measured against the canvas
+    at the theme's caption size. When one line is too wide, ``wrap`` (default true) breaks the
+    credit at word boundaries into multiple lines at the caption size (a wrapped credit keeps
+    its caption rank instead of shrinking); with ``wrap=false`` it is shrunk to fit instead (and
+    a canvas too narrow to hold it is refused). With ``keep_size=True`` the credit is never
+    shrunk: it wraps if needed, and is refused when even a wrapped line cannot fit at the
+    caption size. Links are inert when the wiki serves the SVG inside an ``<img>``; they work in
+    the exported file.
     """
     author = author.strip()
     if not author:
@@ -102,22 +169,39 @@ def add_attribution(
     source_lines = [line.strip() for line in (source_line or "").splitlines() if line.strip()]
     full_line = f"{credit_text}, {licence}."
     max_width = width - 2 * pad
-    fit = _fitted_size(doc, full_line, source_lines, max_width=max_width, keep_size=keep_size)
-    if fit.size is None:
-        if keep_size:
-            raise InvalidArgument(
-                f"the credit is {fit.needed_width:g} units wide at the caption size "
-                f"{fit.base_size:g}, but the {width:g}-unit canvas allows {max_width:g}: a canvas "
-                f"at least {math.ceil(fit.needed_width + 2 * pad):g} units wide holds it at the "
-                "caption size — widen the canvas, or drop keep_size to shrink the credit"
-            )
-        raise InvalidArgument(
-            f"the attribution does not fit the {width:g}-unit canvas "
-            f"even at {MIN_SCALED_SIZE:g}px; widen the canvas or shorten the text"
-        )
-    size = fit.size
+    family, base_size = _caption_font(doc)
+    source_widths = [_measure(family, base_size, line) for line in source_lines]
+    full_width = _measure(family, base_size, full_line)
 
-    top_baseline = credit_baseline - _LINE_SPACING * size * len(source_lines)
+    wrap_lines: list[_Line] | None = None
+    if full_width <= max_width and all(w <= max_width for w in source_widths):
+        size = base_size
+        wrap_lines = [_Line(0, len(full_line), full_line)]
+    elif wrap and all(w <= max_width for w in source_widths):
+        wrapped = _wrap_lines(full_line, family, base_size, max_width)
+        if wrapped is not None:
+            wrap_lines = wrapped
+            size = base_size
+    if wrap_lines is None:
+        fit = _fitted_size(doc, full_line, source_lines, max_width=max_width, keep_size=keep_size)
+        if fit.size is None:
+            if keep_size:
+                raise InvalidArgument(
+                    f"the credit is {fit.needed_width:g} units wide at the caption size "
+                    f"{fit.base_size:g}, but the {width:g}-unit canvas allows {max_width:g}: a "
+                    f"canvas at least {math.ceil(fit.needed_width + 2 * pad):g} units wide holds "
+                    "it at the caption size — widen the canvas, or drop keep_size to shrink the "
+                    "credit"
+                )
+            raise InvalidArgument(
+                f"the attribution does not fit the {width:g}-unit canvas "
+                f"even at {MIN_SCALED_SIZE:g}px; widen the canvas or shorten the text"
+            )
+        size = fit.size
+        wrap_lines = [_Line(0, len(full_line), full_line)]
+
+    line_count = len(wrap_lines)
+    top_baseline = credit_baseline - _LINE_SPACING * size * ((line_count - 1) + len(source_lines))
     if top_baseline - 0.8 * size < min_y:
         raise InvalidArgument(
             "the attribution block does not fit above the bottom margin; increase the canvas height"
@@ -164,10 +248,11 @@ def add_attribution(
         doc.resolve(ref.id).set("data-attribution", "1")
         source_refs.append(ref)
 
+    first_credit_baseline = credit_baseline - _LINE_SPACING * size * (line_count - 1)
     credit_ref = add_text(
         doc,
         x=centre_x,
-        y=credit_baseline,
+        y=first_credit_baseline,
         content="",
         parent=group.id,
         name=f"{name}-credit",
@@ -176,10 +261,21 @@ def add_attribution(
     )
     credit_element = doc.resolve(credit_ref.id)
     credit_element.set("data-attribution", "1")
-    _append_link(credit_element, file_url, credit_text)
-    _append_text(credit_element, ", ")
-    _append_link(credit_element, licence_url, licence)
-    _append_text(credit_element, ".")
+    link_spans = [
+        (0, len(credit_text), file_url),
+        (len(credit_text) + 2, len(credit_text) + 2 + len(licence), licence_url),
+    ]
+    if len(wrap_lines) == 1:
+        _append_link(credit_element, file_url, credit_text)
+        _append_text(credit_element, ", ")
+        _append_link(credit_element, licence_url, licence)
+        _append_text(credit_element, ".")
+    else:
+        for index, line_item in enumerate(wrap_lines):
+            line_tspan = etree.SubElement(credit_element, f"{{{SVG_NS}}}tspan")
+            line_tspan.set("x", f"{centre_x:g}")
+            line_tspan.set("y", f"{first_credit_baseline + index * _LINE_SPACING * size:g}")
+            _append_line_runs(line_tspan, full_line, line_item.start, line_item.end, link_spans)
 
     return {
         "id": group.id,
@@ -188,14 +284,38 @@ def add_attribution(
         "credit_id": credit_ref.id,
         "source_ids": [ref.id for ref in source_refs],
         "text": full_line,
+        "lines": [line.text.strip() for line in wrap_lines],
         "source_lines": source_lines,
         "x": centre_x,
         "y": credit_baseline,
         "size": size,
-        "caption_size": fit.base_size,
+        "caption_size": base_size,
         "file_url": file_url,
         "licence_url": licence_url,
     }
+
+
+def _append_line_runs(
+    parent: etree._Element,
+    full_line: str,
+    start: int,
+    end: int,
+    link_spans: list[tuple[int, int, str]],
+) -> None:
+    """Append the runs covering ``full_line[start:end]``, linking the overlapping spans."""
+    cursor = start
+    spans = sorted(link_spans)
+    for span_start, span_end, href in spans:
+        overlap_start = max(start, span_start)
+        overlap_end = min(end, span_end)
+        if overlap_start >= overlap_end:
+            continue
+        if cursor < overlap_start:
+            _append_text(parent, full_line[cursor:overlap_start])
+        _append_link(parent, href, full_line[overlap_start:overlap_end])
+        cursor = overlap_end
+    if cursor < end:
+        _append_text(parent, full_line[cursor:end])
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,17 +343,9 @@ def _fitted_size(
 
     ``keep_size`` refuses any shrink: the credit is placed at the caption size or not at all.
     """
-    theme = serving_theme(doc, "caption")
-    family_token = theme.tokens.get("--font", "Liberation Serif, serif")
-    family = family_token.split(",")[0].strip().strip("'\"") or "Liberation Serif"
-    base_size = canvas_scale_size(doc, "caption", "caption") or _FALLBACK_CAPTION_SIZE
+    family, base_size = _caption_font(doc)
     lines = [credit_line, *source_lines]
-    try:
-        widest = max(
-            measure_text(line, font_family=family, font_size=base_size)[0] for line in lines
-        )
-    except FontNotFound as exc:
-        raise InvalidArgument(f"cannot measure the attribution text: {exc}") from exc
+    widest = max(_measure(family, base_size, line) for line in lines)
     if widest <= max_width:
         return _Fit(size=base_size, base_size=base_size, needed_width=widest)
     if keep_size:

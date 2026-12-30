@@ -37,10 +37,55 @@ def _is_visual(child: object) -> bool:
     return isinstance(child, (inkex.ShapeElement, inkex.Group))
 
 
+def _text_only_container(element: object) -> bool:
+    """True when a group holds only text (and nested text-only groups), no other artwork.
+
+    Inkex's ``bounding_box`` reports text as a zero-size point (no glyph shaping), so a group
+    holding only labels gets a nonsense box from inkex. Mixed groups (a table or chart whose
+    shapes define its designed frame) keep their geometric box: label line boxes must not
+    inflate the frame that auto-layout stacks against.
+    """
+    try:
+        children = list(element)  # type: ignore[call-overload]
+    except TypeError:
+        return False
+    has_text = False
+    for child in children:
+        if isinstance(child, inkex.TextElement):
+            has_text = True
+        elif isinstance(child, inkex.Group):
+            if _text_only_container(child):
+                has_text = True
+            elif _is_visual(child):
+                return False
+        elif _is_visual(child):
+            return False
+    return has_text
+
+
 def _bbox_xywh(element: object) -> list[float] | None:
     """World-absolute bounding box [x, y, w, h] (ancestor transforms applied), or None."""
     if _is_text(element):
         return _text_bbox_xywh(element)
+    if isinstance(element, (inkex.Group, inkex.SvgDocumentElement)) and _text_only_container(
+        element
+    ):
+        left = top = float("inf")
+        right = bottom = float("-inf")
+        found = False
+        for child in list(element):
+            if not _is_visual(child):
+                continue
+            child_box = _bbox_xywh(child)
+            if child_box is None:
+                continue
+            found = True
+            left = min(left, child_box[0])
+            top = min(top, child_box[1])
+            right = max(right, child_box[0] + child_box[2])
+            bottom = max(bottom, child_box[1] + child_box[3])
+        if found:
+            return [left, top, right - left, bottom - top]
     try:
         parent = element.getparent()  # type: ignore[attr-defined]
         ctm = parent.composed_transform() if parent is not None else None
