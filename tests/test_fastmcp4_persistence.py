@@ -536,6 +536,9 @@ def test_session_id_is_required_and_never_null_in_the_schema(server: _Server) ->
             "render_backends",
             "export_formats",
             "measure_text",
+            "raster_geometry",
+            "trace_raster",
+            "raster_overlay",
             "validate_svg",
         }
         lifecycle = {"create_session", "end_session"}
