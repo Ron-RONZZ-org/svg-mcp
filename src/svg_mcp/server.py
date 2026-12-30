@@ -57,7 +57,7 @@ from mcp.server.subscriptions import (  # type: ignore[import-not-found,unused-i
 from mcp.types import (
     SubscriptionsListenRequestParams,  # type: ignore[import-not-found,unused-ignore]  # noqa: E501 — same armor
 )
-from pydantic import AnyUrl, BaseModel
+from pydantic import AnyUrl, BaseModel, ConfigDict
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -116,6 +116,7 @@ from .query.inspect import Geometry as _Geometry
 from .query.inspect import ShapeParams as _ShapeParams
 from .query.inspect import TransformEntry as _TransformEntry
 from .query.outline import OutlineNode
+from .query.outline import _text_bbox_xywh as _outline_text_box
 from .remote import inline_remote_images as _inline_remote_images
 from .render import (
     SUPPORTED_FORMATS,
@@ -137,8 +138,8 @@ from .serialize import export_svg as _export_svg
 from .session import DocumentStore
 from .typeset import is_bold as _is_bold
 from .typeset import list_font_families as _list_font_families
-from .typeset import measure_text as _measure_text
 from .typeset import parse_font_size as _parse_font_size
+from .typeset import text_metrics as _text_metrics
 from .urlpolicy import policy_from_settings as _policy_from_settings
 from .validate import validate_svg_result as _validate_svg_result
 
@@ -751,7 +752,19 @@ class RenderZoom(BaseModel):
     center: list[float] | None = None
 
 
-class RectSpec(BaseModel):
+class _StrictItem(BaseModel):
+    """A bulk-add item: unknown keys are refused, and each item may carry its own `styles`.
+
+    A silently ignored key (e.g. a class list spelled on the item instead of the call) reads as
+    "applied" to the caller and never is — hence ``extra="forbid"``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    styles: list[str] | None = None
+
+
+class RectSpec(_StrictItem):
     """One rectangle for the bulk `add_rects` tool."""
 
     x: float
@@ -764,7 +777,7 @@ class RectSpec(BaseModel):
     name: str | None = None
 
 
-class CircleSpec(BaseModel):
+class CircleSpec(_StrictItem):
     """One circle for the bulk `add_circles` tool."""
 
     cx: float
@@ -774,7 +787,7 @@ class CircleSpec(BaseModel):
     name: str | None = None
 
 
-class LineSpec(BaseModel):
+class LineSpec(_StrictItem):
     """One line segment for the bulk `add_lines` tool."""
 
     x1: float
@@ -785,7 +798,7 @@ class LineSpec(BaseModel):
     name: str | None = None
 
 
-class PathSpec(BaseModel):
+class PathSpec(_StrictItem):
     """One path for the bulk `add_paths` tool."""
 
     d: str
@@ -840,6 +853,26 @@ def _classes(doc: Document, node_id: str) -> list[str]:
 def _placed(doc: Document, ref: NodeRef) -> dict[str, str | None | list[str]]:
     """A construction tool's response: the node handle plus the style classes it was linked to."""
     return {**ref.as_dict(), "auto_styles": _classes(doc, ref.id)}
+
+
+def _placed_text(doc: Document, ref: NodeRef) -> dict[str, Any]:
+    """A text construction tool's response: the handle, its classes, and its shaped box."""
+    out: dict[str, Any] = dict(_placed(doc, ref))
+    out["bbox"] = _text_box(doc, ref.id)
+    return out
+
+
+def _text_box(doc: Document, node_id: str) -> dict[str, float] | None:
+    """The shaped world box of a text node as {x, y, width, height} (None when unmeasurable)."""
+    box = _outline_text_box(doc.resolve(node_id))
+    if box is None:
+        return None
+    return {
+        "x": round(box[0], 3),
+        "y": round(box[1], 3),
+        "width": round(box[2], 3),
+        "height": round(box[3], 3),
+    }
 
 
 async def _emit_change(ctx: Context) -> None:
@@ -1395,7 +1428,7 @@ def add_line(
     return _placed(doc, ref)
 
 
-class ArrowRequest(BaseModel):
+class ArrowRequest(_StrictItem):
     """One arrow for the bulk `add_arrows` tool: a segment, optionally with its own head/name."""
 
     start: list[float]
@@ -2214,7 +2247,7 @@ def add_rects(
             name=r.name,
             style=_style(r.style),
             role=role,
-            styles=styles,
+            styles=r.styles if r.styles is not None else styles,
             themed=themed,
         ).id
         for r in rects
@@ -2259,7 +2292,7 @@ def add_circles(
             name=c.name,
             style=_style(c.style),
             role=role,
-            styles=styles,
+            styles=c.styles if c.styles is not None else styles,
             themed=themed,
         ).id
         for c in circles
@@ -2305,7 +2338,7 @@ def add_lines(
             name=ln.name,
             style=_style(ln.style),
             role=role,
-            styles=styles,
+            styles=ln.styles if ln.styles is not None else styles,
             themed=themed,
         ).id
         for ln in lines
@@ -2348,7 +2381,7 @@ def add_paths(
             name=p.name,
             style=_style(p.style),
             role=role,
-            styles=styles,
+            styles=p.styles if p.styles is not None else styles,
             themed=themed,
         ).id
         for p in paths
@@ -2371,7 +2404,7 @@ def add_text(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
-) -> dict[str, str | None | list[str]]:
+) -> dict[str, Any]:
     """Add a single-line text element anchored at (x, y).
 
     For multiple lines or styled spans, follow up with add_text_run on the returned id. Set the
@@ -2394,7 +2427,8 @@ def add_text(
         themed: false = skip the theme's automatic hooks (explicit `styles` still apply).
 
     Returns:
-        The new node's {id, tag, name}, plus `auto_styles` (the classes attached).
+        The new node's {id, tag, name}, plus `auto_styles` (the classes attached) and `bbox`
+        ({x, y, width, height} of the shaped text box the audit collides on, or None).
     """
     doc = _doc(document_id)
     ref = ops.add_text(
@@ -2410,7 +2444,7 @@ def add_text(
         styles=styles,
         themed=themed,
     )
-    return _placed(doc, ref)
+    return _placed_text(doc, ref)
 
 
 @tool
@@ -2495,7 +2529,7 @@ def add_text_block(
     role: str | None = None,
     styles: list[str] | None = None,
     themed: bool = True,
-) -> dict[str, str | None | list[str]]:
+) -> dict[str, Any]:
     """Add a MULTI-LINE text block — split `content` on `\\n` into evenly-spaced lines.
 
     No manual per-line `y` math: each line is a `<tspan>` at `x` with `dy = line_height` em
@@ -2529,7 +2563,7 @@ def add_text_block(
         styles=styles,
         themed=themed,
     )
-    return _placed(doc, ref)
+    return _placed_text(doc, ref)
 
 
 @tool
@@ -7952,29 +7986,82 @@ def export_formats() -> dict[str, list[str] | bool]:
 
 
 @profile_tool  # touches no session state: no session_id
-def measure_text(content: str, style: ShapeStyle | None = None) -> dict[str, float]:
-    """Measure a single text run without rendering — its advance width and line height.
+def measure_text(
+    content: str,
+    style: ShapeStyle | None = None,
+    role: str | None = None,
+    weight: str | None = None,
+    canvas: list[float] | None = None,
+    theme: str = "house",
+) -> dict[str, float]:
+    """Measure a single text run without rendering — advance width, line height and box offsets.
 
     Uses the system font's own metrics (via fontTools) so you can fit, center, or wrap text and
     size boxes around it before drawing. Latin-accurate (per-glyph advances; no kerning/shaping).
+
+    `box_top`/`box_bottom` are offsets from the baseline to the top and bottom of the box the
+    audit collides text on (`box_top` negative, `box_bottom` positive): a line below another
+    clears it when the baseline gap exceeds the upper line's `box_bottom` minus the lower line's
+    `box_top`.
+
+    With `role` and `canvas=[width, height]`, the size comes from the named theme's
+    canvas-relative type scale (exactly what `add_text(role=…)` would apply on a canvas that
+    size) and the family from the theme's font token unless `style` names one; `weight` overrides
+    the font weight.
 
     Args:
         content: The text to measure.
         style: Font properties (font-family, font-size, font-weight, font-style); defaults to
             sans-serif at 16px when omitted.
+        role: Theme role whose canvas-relative size to use (needs `canvas`).
+        weight: Font weight override (e.g. "bold"); wins over `style`'s font-weight.
+        canvas: `[width, height]` of the target canvas — supplies the role size (smaller side ×
+            the theme's type-scale multiple; icon-scale canvases keep the stylesheet ramp).
+        theme: Theme whose type scale and font token to use (default "house").
 
     Returns:
-        ``{width, height}`` in user units.
+        ``{width, height, ascent, descent, box_top, box_bottom}`` in user units.
     """
     style = style or ShapeStyle()
-    family = (style.font_family or "sans-serif").split(",")[0].strip().strip("'\"")
+    family_token = style.font_family
+    weight_token = weight if weight is not None else style.font_weight
     size = _parse_font_size(style.font_size)
-    bold = _is_bold(style.font_weight)
+    if role is not None and canvas is not None and len(canvas) == 2:
+        scale, theme_font = _theme_type_scale(theme, role, min(float(canvas[0]), float(canvas[1])))
+        if family_token is None:
+            family_token = theme_font
+        if style.font_size is None and scale is not None:
+            size = scale
+    family = (family_token or "sans-serif").split(",")[0].strip().strip("'\"")
+    bold = _is_bold(weight_token)
     italic = (style.font_style or "").strip().lower() in ("italic", "oblique")
-    width, height = _measure_text(
-        content, font_family=family, font_size=size, bold=bold, italic=italic
-    )
-    return {"width": width, "height": height}
+    return _text_metrics(content, font_family=family, font_size=size, bold=bold, italic=italic)
+
+
+def _theme_type_scale(
+    theme: str, role: str, smaller_side: float
+) -> tuple[float | None, str | None]:
+    """The canvas-relative size for ``role`` on a canvas of ``smaller_side``, and the font token.
+
+    Mirrors :func:`svg_mcp.ops.typography.canvas_scale_size` for a canvas with no document yet
+    (measure_text is session-less): icon-scale canvases (below the scaled floor) get no size.
+    """
+    from .model.errors import ThemeError
+    from .ops.typography import MIN_SCALED_CANVAS, MIN_SCALED_SIZE
+    from .theme.loader import default_search_paths, materialize
+    from .theme.loader import load_theme as _load_theme
+
+    try:
+        loaded = _load_theme(theme, default_search_paths())
+    except ThemeError as exc:
+        raise InvalidArgument(f"unknown theme {theme!r}: {exc}") from exc
+    font = materialize(loaded).tokens.get("--font")
+    if smaller_side < MIN_SCALED_CANVAS:
+        return None, font
+    multiple = loaded.manifest.type_scale.get(role)
+    if multiple is None:
+        return None, font
+    return max(MIN_SCALED_SIZE, round(multiple * smaller_side)), font
 
 
 # --- live preview ----------------------------------------------------------

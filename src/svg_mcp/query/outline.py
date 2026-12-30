@@ -10,10 +10,9 @@ import inkex
 from inkex import BaseElement
 
 from ..model.document import Document
-from ..typeset import FontNotFound, measure_text, parse_font_size
+from ..typeset import ASCENT_RATIO, FontNotFound, measure_text, parse_font_size
 
 #: Share of the measured line height above the baseline (matches the audit's text boxes).
-_ASCENT_RATIO = 0.8
 
 _TEXT_STYLE_KEYS = ("font-family", "font-size", "font-weight", "font-style", "text-anchor")
 
@@ -159,7 +158,7 @@ def _line_rect(
     x: float, y: float, width: float, height: float, anchor: str
 ) -> tuple[float, float, float, float]:
     left = x - width / 2 if anchor == "middle" else x - width if anchor == "end" else x
-    top = y - height * _ASCENT_RATIO
+    top = y - height * ASCENT_RATIO
     return (left, top, left + width, top + height)
 
 

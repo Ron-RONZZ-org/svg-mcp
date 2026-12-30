@@ -11,10 +11,15 @@
   (`italic`), `text-anchor` (start/middle/end), `letter-spacing`, `word-spacing`,
   `text-decoration`, `dominant-baseline` (vertical align), and `paint-order` are all settable on
   `style`.
-- `measure_text(content, style)` returns `{width, height}` in user units from the font's own
-  metrics — use it to fit/center text and size boxes BEFORE rendering (no render round-trip).
-  inkex does not shape glyphs, so geometric bbox queries return empty for text; `measure_text`
-  fills that gap (Latin-accurate; no kerning/complex shaping).
+- `measure_text(content, style)` returns `{width, height, ascent, descent, box_top, box_bottom}`
+  in user units from the font's own metrics — use it to fit/center text and size boxes BEFORE
+  rendering (no render round-trip). `box_top`/`box_bottom` are the offsets from the baseline to
+  the box the audit collides on (`box_top` negative): two stacked lines clear each other when the
+  baseline gap exceeds the upper `box_bottom` minus the lower `box_top`. Pass `role` with
+  `canvas=[w, h]` to read a theme role's canvas-relative size (same as `add_text(role=…)`), and
+  `weight="bold"` to measure a bold run. inkex does not shape glyphs, so geometric bbox queries
+  return empty for text; `measure_text` fills that gap (Latin-accurate; no kerning/shaping).
+  `add_text`/`add_text_block` also return the new node's `bbox` (`{x, y, width, height}`).
 - `text_to_path(target)` converts a text/textPath node into a real outlined `<path>` (pure-Python
   via fontTools, honoring family/weight/italic/anchor and text-on-path). Use it to make output
   font-independent (renders identically anywhere) or to then manipulate the glyph geometry.
