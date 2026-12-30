@@ -764,6 +764,15 @@ class _StrictItem(BaseModel):
     styles: list[str] | None = None
 
 
+class StackItemSpec(BaseModel):
+    """One node in a `space_vertical` stack: the node and the gap BELOW it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: str
+    gap: float = 0.0
+
+
 class RectSpec(_StrictItem):
     """One rectangle for the bulk `add_rects` tool."""
 
@@ -6812,6 +6821,40 @@ def add_arrow_on_path(
         preset=preset,
         trim=trim,
         name=name,
+    )
+
+
+@tool
+@emits_change
+def space_vertical(
+    *,
+    document_id: str,
+    items: list[StackItemSpec],
+    start_y: float | None = None,
+) -> list[dict[str, float | str]]:
+    """Stack nodes top-to-bottom with exact bbox GAPS — reflow a column without recomputing y.
+
+    Each node is moved (`translate_node`, so its children and transform follow) so the world
+    box top of the next node sits `gap` below the previous node's box bottom. Boxes are the
+    audit's (geometric box; the shaped text box for text), so "gap = 30" cannot silently become
+    an overlap. With `start_y` the first node's top is pinned there; without it it stays.
+
+    Use it after an edit that changed a box or a caption height (insert a row, re-size text)
+    instead of re-deriving every coordinate. It does not measure text — take the sizes from
+    `measure_text`.
+
+    Args:
+        items: [{target, gap?}] — node id or name, and the gap BELOW it in user units
+            (negative gaps overlap deliberately). The last item's gap is unused.
+        start_y: Optional top y for the first item (user units); omit to keep its current top.
+
+    Returns:
+        One `{target, top, bottom}` per item, in placement order.
+    """
+    return ops.space_vertical(
+        _doc(document_id),
+        items=[ops.StackItem(target=item.target, gap=item.gap) for item in items],
+        start_y=start_y,
     )
 
 

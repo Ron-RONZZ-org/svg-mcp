@@ -34,9 +34,11 @@ from ..model.document import GROUND_ATTR, Document
 from ..model.errors import InvalidArgument
 from ..model.handles import NodeRef
 from ..model.motion import Track, materialize, needs_css_origin
+from ..query import get_bbox
 from ..query.outline import _bbox_xywh, _is_visual, _text_style
 from ..typeset import FontNotFound, measure_text, parse_font_size
 from .construct import create_group
+from .modify import translate_node
 from .paint import resolve_paint_refs
 
 Style = dict[str, str]
@@ -856,3 +858,55 @@ def reflow_layout(
         "width_delta": new_width - old_w,
         "height_delta": new_height - old_h,
     }
+
+
+# --- explicit vertical stacks --------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StackItem:
+    """One node in a :func:`space_vertical` stack: the node and the gap BELOW it."""
+
+    target: str
+    gap: float = 0.0
+
+
+def space_vertical(
+    doc: Document,
+    items: list[StackItem],
+    *,
+    start_y: float | None = None,
+) -> list[dict[str, float | str]]:
+    """Stack nodes top-to-bottom with exact bbox GAPS — reflow without recomputing coordinates.
+
+    Each node is moved with :func:`translate_node` (its children and transform follow) so the
+    world box top of the next node sits ``gap`` user units below the previous node's box
+    bottom. With ``start_y`` the first node's top is pinned to it; without it the first node
+    stays where it is. Boxes come from :func:`get_bbox` — the geometric box the audit bounds
+    checks use (the shaped text box for text).
+
+    Returns one ``{target, top, bottom}`` per item, in placement order.
+    """
+    if not items:
+        raise InvalidArgument("space_vertical needs at least one item")
+    for item in items:
+        if not math.isfinite(item.gap):
+            raise InvalidArgument(f"gap for {item.target!r} must be a finite number")
+    placed: list[dict[str, float | str]] = []
+    cursor = start_y
+    for index, item in enumerate(items):
+        box = get_bbox(doc, item.target)
+        if box is None:
+            raise InvalidArgument(
+                f"{item.target!r} has no bounding box (an empty node cannot be stacked)"
+            )
+        top = box["y"]
+        if cursor is not None:
+            dy = cursor - box["y"]
+            if abs(dy) > 1e-9:
+                translate_node(doc, item.target, dx=0.0, dy=dy)
+            top = cursor
+        bottom = top + box["height"]
+        placed.append({"target": item.target, "top": round(top, 3), "bottom": round(bottom, 3)})
+        cursor = bottom + item.gap if index + 1 < len(items) else None
+    return placed

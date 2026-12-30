@@ -45,6 +45,9 @@ released together under one version. The format follows
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
+- `space_vertical(items=[{target, gap}], start_y=None)`: stacks nodes top-to-bottom with exact
+  bbox gaps (moves each node with `translate_node`; the audit's box — shaped text box for text),
+  returning `{target, top, bottom}` per item. For reflow after an edit without recomputing y.
 - Raster measurement (before redrawing a diagram): `raster_geometry(source)` reports palette,
   flat-colour components (bbox, fill ratio, corner-radius estimate) and long straight runs;
   `trace_raster(source, colour=…)` traces flat silhouettes to closed polygons (RDP-simplified)

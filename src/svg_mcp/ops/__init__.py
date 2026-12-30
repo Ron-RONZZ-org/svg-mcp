@@ -109,11 +109,13 @@ from .geometry import edit_path, edit_shape
 from .graph import GraphEdge, GraphGroup, GraphImport, GraphNode, add_diagram_graph
 from .layers import list_layers, move_to_layer, rename_layer, set_layer_state
 from .layout import (
+    StackItem,
     add_section,
     edit_section,
     pin_node,
     reflow_layout,
     set_layout_policy,
+    space_vertical,
 )
 from .markers import bake_markers
 from .meta import (
@@ -310,6 +312,8 @@ __all__ = [
     "add_section",
     "edit_section",
     "pin_node",
+    "space_vertical",
+    "StackItem",
     "reflow_layout",
     "set_layout_policy",
     # chart facades
