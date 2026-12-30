@@ -11,8 +11,6 @@ name: Vendored drift
 
 on:
   pull_request:
-  push:
-    branches: [main, dev]
   # Upstream can move without anything changing here, so also check on a schedule —
   # otherwise a drifted copy stays green until someone happens to touch the repo.
   schedule:
