@@ -45,6 +45,17 @@ released together under one version. The format follows
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
+- Layout feedback: `measure_text` returns the audit's own text box (`box_top`/`box_bottom`
+  offsets from the baseline) and takes `role` + `canvas=[w, h]` (theme-relative size) and
+  `weight`; `add_text`/`add_text_block` return the node's `bbox`. `audit_document` names the
+  nodes in its findings (`name` field + `"label" (id)` in messages), measures every overlap
+  (`overlap: {width, height, axis, separation}`), reports text sitting inside its own container
+  as `text-in-container` (in the new `info` list, no longer a `text-over-artwork` warning), and
+  counts stroke width in the canvas bounds (the overflow message says which side and by how
+  much).
+- Bulk adders (`add_rects`/`add_circles`/`add_lines`/`add_paths`/`add_arrows`) honour a
+  per-item `styles` list; their item models forbid unknown keys (a silently dropped key was
+  never applied).
 - Import/adapt toolkit (tools): `find` accepts paint predicates (`fill`/`stroke`/`paint` —
   canonicalised, `paint` covering any paint-valued property), `stroke_width` (exact or
   `{lt,lte,gt,gte,eq}` range), attribute/style glob `attrs`, and `include_defs`; it returns

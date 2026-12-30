@@ -36,6 +36,11 @@ _FONT_DIRS = (
 
 _BOLD_WEIGHTS = {"bold", "600", "700", "800", "900", "bolder"}
 
+#: Fraction of the line box above the baseline. The audit collides text on the box
+#: ``[y - ASCENT_RATIO*h, y + (1 - ASCENT_RATIO)*h]``; measure_text reports the same numbers so a
+#: caller can space lines and size boxes without a render round-trip.
+ASCENT_RATIO = 0.8
+
 
 class FontNotFound(LookupError):
     """No system font matched the requested family."""
@@ -274,6 +279,33 @@ def measure_text(
     except Exception:
         height = font_size
     return width * scale, height
+
+
+def text_metrics(
+    text: str,
+    *,
+    font_family: str,
+    font_size: float,
+    bold: bool = False,
+    italic: bool = False,
+) -> dict[str, float]:
+    """The full box of a single text run: width, line height and the baseline offsets.
+
+    ``box_top`` and ``box_bottom`` are offsets from the baseline to the top and bottom of the box
+    the audit uses for collision checks (``box_top`` is negative, ``box_bottom`` positive).
+    """
+    width, height = measure_text(
+        text, font_family=font_family, font_size=font_size, bold=bold, italic=italic
+    )
+    top = -ASCENT_RATIO * height
+    return {
+        "width": width,
+        "height": height,
+        "ascent": ASCENT_RATIO * height,
+        "descent": (1.0 - ASCENT_RATIO) * height,
+        "box_top": top,
+        "box_bottom": top + height,
+    }
 
 
 def parse_font_size(value: str | float | None, default: float = 16.0) -> float:

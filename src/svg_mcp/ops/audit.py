@@ -39,9 +39,106 @@ class Finding:
     code: str
     node: str | None
     message: str
+    name: str | None = None
+    """The node's friendly label (mirrors ``node``; names make a finding readable)."""
+    overlap: dict[str, float | str] | None = None
+    """For collisions: the overlap box and the cheapest separation (see ``_separation``)."""
 
-    def as_dict(self) -> dict[str, str | None]:
-        return {"code": self.code, "node": self.node, "message": self.message}
+    def as_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {"code": self.code, "node": self.node, "message": self.message}
+        if self.name:
+            out["name"] = self.name
+        if self.overlap:
+            out["overlap"] = self.overlap
+        return out
+
+
+def _overlap_size(a: Rect, b: Rect) -> tuple[float, float]:
+    """Width and height of the intersection of two rects."""
+    return (
+        max(0.0, min(a[2], b[2]) - max(a[0], b[0])),
+        max(0.0, min(a[3], b[3]) - max(a[1], b[1])),
+    )
+
+
+def _contains(outer: Rect, inner: Rect, tolerance: float = 1e-6) -> bool:
+    """True when ``inner`` lies inside ``outer`` — text in its own container is no clash."""
+    return (
+        outer[0] <= inner[0] + tolerance
+        and outer[1] <= inner[1] + tolerance
+        and outer[2] >= inner[2] - tolerance
+        and outer[3] >= inner[3] - tolerance
+    )
+
+
+def _separation(a: Rect, b: Rect) -> tuple[str, float, dict[str, float | str]]:
+    """The cheapest axis to separate two overlapping rects along, and its measured overlap."""
+    width, height = _overlap_size(a, b)
+    if width <= height:
+        axis, distance = "horizontally", width
+    else:
+        axis, distance = "vertically", height
+    return (
+        axis,
+        distance,
+        {
+            "width": round(width, 2),
+            "height": round(height, 2),
+            "axis": axis,
+            "separation": round(distance, 2),
+        },
+    )
+
+
+def _class_stroke_widths(doc: Document) -> dict[str, float]:
+    """Stroke width declared per class in the document's own ``<style>`` (as emitted, var()-free).
+
+    The theme engine materialises ``var(--stroke-width)`` into numbers before writing the sheet,
+    so a simple ``.class`` rule is enough to recover the width a class paints with.
+    """
+    widths: dict[str, float] = {}
+    for element in doc.svg.iter():
+        if _local(element.tag) != "style":
+            continue
+        css = element.text or ""
+        for rule in tinycss2.parse_stylesheet(css, skip_comments=True, skip_whitespace=True):
+            if rule.type != "qualified-rule":
+                continue
+            selector = tinycss2.serialize(rule.prelude).strip()
+            if not selector.startswith(".") or " " in selector or ":" in selector:
+                continue
+            for declaration in tinycss2.parse_declaration_list(
+                rule.content, skip_comments=True, skip_whitespace=True
+            ):
+                if declaration.type != "declaration":
+                    continue
+                if str(declaration.lower_name).strip() != "stroke-width":
+                    continue
+                value = tinycss2.serialize(declaration.value).strip().removesuffix("px")
+                with contextlib.suppress(ValueError):
+                    widths[selector[1:].strip()] = float(value)
+    return widths
+
+
+def _stroke_half(element: object, class_widths: dict[str, float]) -> float:
+    """Half the stroke width a node paints with (0 when it paints no stroke)."""
+    style = _style_of(element)
+    stroke = style.get("stroke")
+    if stroke is not None and stroke.strip().lower() in {"none", "transparent"}:
+        return 0.0
+    raw = style.get("stroke-width")
+    if raw is None:
+        get = getattr(element, "get", lambda _name: None)
+        for name in str(get("class") or "").split():
+            if name in class_widths:
+                raw = str(class_widths[name])
+                break
+    if raw is None:
+        return 0.0
+    try:
+        return max(0.0, float(str(raw).strip().removesuffix("px"))) / 2.0
+    except ValueError:
+        return 0.0
 
 
 def _local(tag: object) -> str:
@@ -139,6 +236,25 @@ def _inside_canvas(
         and rect[2] <= min_x + width + tolerance
         and rect[3] <= min_y + height + tolerance
     )
+
+
+def _label_of(element: object) -> str | None:
+    """A node's friendly label (``name``) when it has one."""
+    label = getattr(element, "label", None)
+    return str(label) if isinstance(label, str) and label else None
+
+
+def _overflow(rect: Rect, viewbox: tuple[float, float, float, float]) -> tuple[str, float]:
+    """The side a rect crosses and by how many units (0 when it stays inside)."""
+    min_x, min_y, width, height = viewbox
+    candidates = [
+        ("left", min_x - rect[0]),
+        ("top", min_y - rect[1]),
+        ("right", rect[2] - (min_x + width)),
+        ("bottom", rect[3] - (min_y + height)),
+    ]
+    side, over = max(candidates, key=lambda item: item[1])
+    return side, max(0.0, over)
 
 
 def _bubble_owner(element: object) -> str | None:
@@ -405,10 +521,16 @@ def audit_document(
     """Run every structural and upload-safety check over ``doc``."""
     errors: list[Finding] = []
     warnings: list[Finding] = []
+    info: list[Finding] = []
     text_rects: list[tuple[str, Rect, str | None]] = []
     shape_rects: list[tuple[str, Rect]] = []
     text_runs = 0
     canvas = _viewbox(doc)
+    class_widths = _class_stroke_widths(doc)
+
+    def named(node: str) -> str:
+        label = getattr(doc.resolve(node), "label", None) if node else None
+        return f'"{label}" ({node})' if isinstance(label, str) and label else node
 
     for element in doc.svg.iter():
         tag = _local(element.tag)
@@ -444,6 +566,7 @@ def audit_document(
                                 "text-outside-canvas",
                                 str(node_id) if node_id else None,
                                 f"text {content[:40]!r} extends outside the canvas",
+                                name=_label_of(element),
                             )
                         )
             if (
@@ -485,12 +608,22 @@ def audit_document(
             if box and box["width"] > 0 and box["height"] > 0:
                 rect = (box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])
                 shape_rects.append((str(node_id), rect))
-                if canvas is not None and not _inside_canvas(rect, canvas, tolerance):
+                half = _stroke_half(element, class_widths)
+                bounds = (
+                    rect[0] - half,
+                    rect[1] - half,
+                    rect[2] + half,
+                    rect[3] + half,
+                )
+                if canvas is not None and not _inside_canvas(bounds, canvas, tolerance):
+                    side, over = _overflow(bounds, canvas)
                     errors.append(
                         Finding(
                             "shape-outside-canvas",
                             str(node_id),
-                            f"node {node_id} extends outside the canvas",
+                            f"node {named(str(node_id))} extends {over:.1f} px outside the canvas "
+                            f"({side})",
+                            name=_label_of(element),
                         )
                     )
 
@@ -502,17 +635,45 @@ def audit_document(
             if (a_owner or b_owner) and a_owner != b_owner:
                 continue
             if _overlap(a_rect, b_rect):
-                errors.append(Finding("text-collision", a_id, f"text {a_id} overlaps text {b_id}"))
-    for text_id, text_rect, _owner in text_rects:
-        for shape_id, shape_rect in shape_rects:
-            if _overlap(text_rect, shape_rect):
-                warnings.append(
+                axis, distance, measured = _separation(a_rect, b_rect)
+                errors.append(
                     Finding(
-                        "text-over-artwork",
-                        text_id,
-                        f"text {text_id} overlaps node {shape_id}",
+                        "text-collision",
+                        a_id,
+                        f"text {named(a_id)} overlaps text {named(b_id)} "
+                        f"({measured['width']}×{measured['height']} px) — separate them "
+                        f"{distance:.1f} px {axis}",
+                        name=_label_of(doc.resolve(a_id)),
+                        overlap=measured,
                     )
                 )
+    for text_id, text_rect, _owner in text_rects:
+        for shape_id, shape_rect in shape_rects:
+            if not _overlap(text_rect, shape_rect):
+                continue
+            if _contains(shape_rect, text_rect):
+                # Text sitting inside its own box/burst is the normal case, not a clash.
+                info.append(
+                    Finding(
+                        "text-in-container",
+                        text_id,
+                        f"text {named(text_id)} sits inside node {named(shape_id)}",
+                        name=_label_of(doc.resolve(text_id)),
+                    )
+                )
+                continue
+            axis, distance, measured = _separation(text_rect, shape_rect)
+            warnings.append(
+                Finding(
+                    "text-over-artwork",
+                    text_id,
+                    f"text {named(text_id)} overlaps node {named(shape_id)} "
+                    f"({measured['width']}×{measured['height']} px) — separate them "
+                    f"{distance:.1f} px {axis}",
+                    name=_label_of(doc.resolve(text_id)),
+                    overlap=measured,
+                )
+            )
 
     interactive_hotspots: dict[str, str] = {}
     interactive_bubbles: list[tuple[str, str, Any]] = []
@@ -591,6 +752,7 @@ def audit_document(
         "ok": not errors,
         "errors": [finding.as_dict() for finding in errors],
         "warnings": [finding.as_dict() for finding in warnings],
+        "info": [finding.as_dict() for finding in info],
         "metrics": {
             "text_runs": text_runs,
             "shapes": len(shape_rects),
