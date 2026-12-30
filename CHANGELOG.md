@@ -45,6 +45,12 @@ released together under one version. The format follows
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
+- Raster measurement (before redrawing a diagram): `raster_geometry(source)` reports palette,
+  flat-colour components (bbox, fill ratio, corner-radius estimate) and long straight runs;
+  `trace_raster(source, colour=…)` traces flat silhouettes to closed polygons (RDP-simplified)
+  and REFUSES photo-like input (> 1024 colours) unless `allow_photo=True`; `raster_overlay`
+  draws the measured geometry back over the source as a base64 PNG to check it. Pillow only.
+  Added to the `illustrator` profile with `add_arrow_on_path` and `list_theme_tokens`.
 - Curved arrowheads: `apply_marker(trim=, trim_start=)` shortens a `<path>` along its arc length
   (exact de Casteljau cut on the boundary cubic, arcs converted to cubics) before the marker is
   attached; `add_arrow_on_path(target, position, head_length, head_width, color, preset, trim)`
