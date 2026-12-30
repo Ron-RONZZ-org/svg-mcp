@@ -52,6 +52,7 @@ from .chart import (
 )
 from .chart_ir import ChartFromIR, add_chart_from_ir
 from .construct import (
+    TextEdit,
     add_circle,
     add_ellipse,
     add_flowed_text,
@@ -79,6 +80,7 @@ from .construct import (
     edit_superellipse,
     edit_text,
     edit_text_block,
+    edit_texts,
     edit_variable_width_path,
     load_svg_document,
     offset_path,
@@ -113,15 +115,18 @@ from .layout import (
     reflow_layout,
     set_layout_policy,
 )
+from .markers import bake_markers
 from .meta import (
     get_document_metadata,
     resize_document,
+    set_canvas,
     set_description,
     set_document_metadata,
     set_title,
 )
 from .modify import (
     apply_transform,
+    bake_transforms,
     delete_node,
     delete_nodes,
     duplicate,
@@ -130,6 +135,7 @@ from .modify import (
     reparent,
     restyle,
     restyle_many,
+    restyle_matching,
     rotate_node,
     scale_node,
     set_name,
@@ -256,7 +262,9 @@ __all__ = [
     "offset_path",
     "add_text",
     "add_text_run",
+    "TextEdit",
     "edit_text",
+    "edit_texts",
     "add_text_block",
     "edit_text_block",
     "add_text_on_path",
@@ -359,9 +367,12 @@ __all__ = [
     # modify
     "delete_node",
     "delete_nodes",
+    "bake_markers",
     "set_transform",
     "reparent",
     "restyle",
+    "restyle_matching",
+    "bake_transforms",
     "restyle_many",
     "set_name",
     "edit_shape",
@@ -394,6 +405,7 @@ __all__ = [
     "set_document_metadata",
     "get_document_metadata",
     "resize_document",
+    "set_canvas",
     # resources
     "FePrimitive",
     "boolean",

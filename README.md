@@ -203,7 +203,16 @@ facade families (diagrams, charts, annotations), with ruff/mypy clean and the te
   `add_variable_width_paths`): add many shapes in one call (one round-trip) — for procedural art,
   hatching/engraving fields, and data viz.
 - **Import** existing SVG (`import_svg`, inline or from a file) into a session document to render,
-  inspect, or edit.
+  inspect, or edit. XML declaration and DOCTYPEs in import targets are tolerated. However,
+  DOCTYPE will be stripped during sanitisation; entity declarations are refused.
+- **Adapt imported artwork** — style/attribute selectors on `find` (`fill`, `stroke`, `paint`,
+  `stroke_width` ranges, attribute globs, `include_defs` to reach `<_defs>`), bulk recolour/edit
+  with `restyle_matching` (paint value remap, style merge, presentation-key removal, `dry_run`),
+  batch text edits (`edit_texts`), `bake_transforms` (fold translation transforms into x/y),
+  `bake_markers` (materialise marker dots/arrowheads as real geometry and prune marker defs),
+  and `set_canvas` (extend/scale the canvas — repositioning a viewBox or changing the viewport —
+  and repaint the ground). Covers light→dark recolouring of a downloaded SVG without per-node
+  round-trips.
 - **Reusable resources**: named styles (CSS classes + `@name` paint refs), linear/radial/mesh
   gradients, patterns, markers, **clip + mask**, and **filters** (blur, drop-shadow,
   color-matrix/overlay, blend, morphology, component-transfer, turbulence, displacement, plus a
@@ -262,11 +271,12 @@ facade families (diagrams, charts, annotations), with ruff/mypy clean and the te
 </p>
 - **Transforms** as primitives: translate, rotate-about-center, scale-about-anchor, skew, raw.
 - **Queries / context**: `current_context`, `describe_node`, `list_resources`, `outline`, bbox,
-  computed style, transform/CTM, unit conversion, selectors (`find`/`get_subtree`), image
-  extraction; metadata (title/desc/RDF); guides & pages.
+  computed style, transform/CTM, unit conversion, selectors (`find` with paint/width/attribute
+  predicates / `get_subtree`), image extraction; metadata (title/desc/RDF); guides & pages.
 - **Render-and-see loop**: serialize-then-rasterize via the **resvg** engine — in-process by
   default (bundled `resvg-py`), or the CLI when present; the image is handed back directly as
-  base64 image content. Documents are also published as readable MCP **resources**, scoped to
+  base64 image content. `render_document`/`render_svg` accept `crop` (user-unit rectangle) or
+  `zoom` (factor + optional centre) to inspect a detail at full resolution. Documents are also published as readable MCP **resources**, scoped to
   the session (`svg://<token>/documents`, `svg://<token>/<id>/svg`, `svg://<token>/<id>/render`)
   with change notifications.
 - **File export** (`export_render`): faithful raster (png/jpeg/webp via resvg) and **true vector**

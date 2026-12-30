@@ -105,9 +105,25 @@ def list_font_families() -> list[str]:
     return sorted({display for display, *_rest in _scan_fonts()}, key=str.lower)
 
 
-def _load_font(family: str, bold: bool, italic: bool) -> TTFont:
-    index = _font_index()
-    family_lower = family.lower()
+#: CSS generic families and common proprietary names mapped to metric-compatible free faces
+#: present on typical Linux/macOS systems. Tried in order when the requested family is absent.
+_FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "sans-serif": ("dejavu sans", "liberation sans", "arial", "noto sans", "helvetica"),
+    "serif": ("liberation serif", "dejavu serif", "times new roman", "georgia", "noto serif"),
+    "monospace": ("dejavu sans mono", "liberation mono", "courier new", "noto sans mono"),
+    "arial": ("liberation sans", "dejavu sans", "helvetica"),
+    "helvetica": ("liberation sans", "dejavu sans", "arial"),
+    "times new roman": ("liberation serif", "dejavu serif", "georgia"),
+    "courier new": ("liberation mono", "dejavu sans mono"),
+}
+
+
+def _match_face(
+    index: dict[tuple[str, bool, bool], tuple[str, int]],
+    family_lower: str,
+    bold: bool,
+    italic: bool,
+) -> tuple[str, int] | None:
     for key in (
         (family_lower, bold, italic),
         (family_lower, bold, False),
@@ -115,6 +131,17 @@ def _load_font(family: str, bold: bool, italic: bool) -> TTFont:
         (family_lower, False, False),
     ):
         match = index.get(key)
+        if match is not None:
+            return match
+    return None
+
+
+def _load_font(family: str, bold: bool, italic: bool) -> TTFont:
+    index = _font_index()
+    family_lower = family.lower()
+    candidates = [family_lower, *_FONT_FALLBACKS.get(family_lower, ())]
+    for candidate in candidates:
+        match = _match_face(index, candidate, bold, italic)
         if match is not None:
             path, number = match
             return TTFont(path, fontNumber=number)

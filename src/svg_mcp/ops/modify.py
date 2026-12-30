@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 import inkex
@@ -9,10 +10,32 @@ import inkex
 from ..model.document import Document
 from ..model.errors import InvalidArgument
 from ..model.handles import NodeRef, names_node
+from ..query.select import (
+    PAINT_PROPERTIES,
+    PRESENTATION_KEYS,
+    canonical_paint,
+    find_elements,
+    own_style,
+)
 from .paint import resolve_paint_refs
 
 Style = dict[str, str]
 Point = tuple[float, float]
+
+_WHERE_KEYS = frozenset(
+    {
+        "types",
+        "name",
+        "name_contains",
+        "has_class",
+        "within",
+        "fill",
+        "stroke",
+        "paint",
+        "stroke_width",
+        "attrs",
+    }
+)
 
 
 def _ref(element: object) -> NodeRef:
@@ -80,6 +103,244 @@ def restyle(doc: Document, target: str, style: Style, *, replace: bool = False) 
 def restyle_many(doc: Document, edits: list[tuple[str, Style, bool]]) -> list[NodeRef]:
     """Apply many ``(target, style, replace)`` restyles in one call (a wholesale styling pass)."""
     return [restyle(doc, target, style, replace=replace) for target, style, replace in edits]
+
+
+def restyle_matching(
+    doc: Document,
+    *,
+    where: dict[str, object] | None = None,
+    targets: list[str] | None = None,
+    paint_map: dict[str, str] | None = None,
+    set_style: Style | None = None,
+    remove: list[str] | None = None,
+    include_defs: bool = False,
+    dry_run: bool = False,
+) -> dict[str, object]:
+    """Recolour or edit presentation properties on every node matching a predicate.
+
+    ``where`` accepts the same predicates as ``find`` (types, within, fill, stroke, paint,
+    stroke_width, attrs, name, name_contains, has_class). ``targets`` selects explicit nodes
+    instead (mutually exclusive with ``where``).
+
+    Mutations, applied to each matched node's OWN declarations (never inherited values):
+      - ``paint_map`` rewrites any paint-valued property (fill, stroke, stop-color, colour, …)
+        whose canonical value is a key to the mapped value;
+      - ``set_style`` merges presentation properties (paint shorthands resolved like restyle);
+      - ``remove`` deletes the named presentation keys from the node's style/attributes.
+    Geometry and identity properties are refused. ``dry_run`` reports what would change without
+    modifying the document.
+    """
+    if where is not None and targets is not None:
+        raise InvalidArgument("pass either where or targets, not both")
+    if where is None and targets is None:
+        raise InvalidArgument("restyle_matching needs either where or targets")
+    if where is not None:
+        unknown = sorted(set(where) - _WHERE_KEYS)
+        if unknown:
+            raise InvalidArgument(f"unknown where predicate(s): {', '.join(unknown)}")
+    remove_keys = list(remove or [])
+    illegal = sorted(key for key in remove_keys if key not in PRESENTATION_KEYS)
+    if illegal:
+        raise InvalidArgument(
+            "refusing to remove non-presentation key(s): "
+            + ", ".join(illegal)
+            + " (geometry and identity attributes are protected)"
+        )
+    canon_map: dict[str, str] = {}
+    for source, target_value in (paint_map or {}).items():
+        key = canonical_paint(source)
+        if key is not None:
+            canon_map[key] = target_value
+    resolved_set = resolve_paint_refs(doc, set_style) if set_style else None
+    if targets is not None:
+        elements = [doc.resolve(target) for target in targets]
+    else:
+        assert where is not None
+        elements = find_elements(
+            doc,
+            include_defs=include_defs,
+            **where,  # type: ignore[arg-type]
+        )
+
+    by_key: dict[str, int] = {}
+    changed_nodes: list[str] = []
+    for element in elements:
+        inline = dict(element.style)
+        own = own_style(element)
+        modified = False
+
+        def bump(key: str) -> None:
+            by_key[key] = by_key.get(key, 0) + 1
+
+        if canon_map:
+            for prop in PAINT_PROPERTIES:
+                if prop in inline:
+                    current = str(inline[prop])
+                    mapped = canon_map.get(canonical_paint(current) or "")
+                    if mapped is not None and mapped != current:
+                        inline[prop] = mapped
+                        modified = True
+                        bump(prop)
+                elif prop in element.attrib:
+                    current = str(element.get(prop))
+                    mapped = canon_map.get(canonical_paint(current) or "")
+                    if mapped is not None and mapped != current:
+                        if not dry_run:
+                            element.set(prop, mapped)
+                        modified = True
+                        bump(prop)
+
+        if resolved_set:
+            for key, value in resolved_set.items():
+                if inline.get(key) == value or own.get(key) == value:
+                    continue
+                inline[key] = value
+                modified = True
+                bump(key)
+
+        if remove_keys:
+            for key in remove_keys:
+                if key in inline:
+                    del inline[key]
+                    modified = True
+                    bump(key)
+                if key in element.attrib:
+                    if not dry_run:
+                        element.attrib.pop(key, None)
+                    modified = True
+                    bump(key)
+
+        if modified:
+            changed_nodes.append(str(element.get_id()))
+            if not dry_run:
+                if inline:
+                    element.style = inkex.Style(inline)
+                else:
+                    element.attrib.pop("style", None)
+
+    return {
+        "matched": len(elements),
+        "changed": len(changed_nodes),
+        "by_key": by_key,
+        "nodes": changed_nodes[:50],
+        "skipped": [],
+        "dry_run": dry_run,
+    }
+
+
+_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_TRANSLATE_TAGS: dict[str, tuple[str, ...]] = {
+    "text": ("x", "y"),
+    "tspan": ("x", "y"),
+    "flowroot": ("x", "y"),
+    "rect": ("x", "y"),
+    "use": ("x", "y"),
+    "image": ("x", "y"),
+    "circle": ("cx", "cy"),
+    "ellipse": ("cx", "cy"),
+    "line": ("x1", "y1", "x2", "y2"),
+}
+_AXIS_DELTA = {"x": 0, "y": 1, "cx": 0, "cy": 1, "x1": 0, "y1": 1, "x2": 0, "y2": 1}
+
+
+def _fmt_num(value: float) -> str:
+    return f"{value:.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def _shift_numbers(value: str | None, delta: float, *, absent: float | None = None) -> str | None:
+    """Shift every number in a coordinate attribute by ``delta``."""
+    if value is None:
+        return None if absent is None else _fmt_num(absent + delta)
+    text = str(value)
+
+    def replace(match: re.Match[str]) -> str:
+        return _fmt_num(float(match.group(0)) + delta)
+
+    return _NUMBER.sub(replace, text)
+
+
+def _translation_only(transform: inkex.Transform) -> tuple[float, float] | None:
+    """Return ``(dx, dy)`` when the transform is a pure translation, else None."""
+    a, b, c, d, e, f = transform.to_hexad()
+    tol = 1e-6
+    if abs(a - 1.0) > tol or abs(d - 1.0) > tol or abs(b) > tol or abs(c) > tol:
+        return None
+    return float(e), float(f)
+
+
+def bake_transforms(
+    doc: Document,
+    *,
+    targets: list[str] | None = None,
+    text_only: bool = False,
+) -> dict[str, object]:
+    """Fold translation-only ``transform`` attributes into coordinate attributes and clear them.
+
+    Works on elements whose position is carried by translatable attributes: ``<text>``/``<tspan>``
+    (``x``/``y``, and a text's ``<tspan>`` children's own ``x``/``y``), ``<rect>``/``<use>``/
+    ``<image>`` (``x``/``y``), ``<circle>``/``<ellipse>`` (``cx``/``cy``) and ``<line>``
+    (``x1``/``y1``/``x2``/``y2``). Path-like geometry (``d``/``points``) has no position
+    attribute and is skipped with a reason. Only translation transforms are baked; rotation,
+    scale, skew or a matrix are skipped untouched.
+
+    With ``targets`` omitted, every suitable node in the document is considered (``text_only``
+    restricts that sweep to text/tspan nodes). Returns
+    ``{baked, nodes: [{id, tag, dx, dy}], skipped: [{id, reason}]}``.
+    """
+    if targets is not None:
+        candidates = [doc.resolve(target) for target in targets]
+    else:
+        candidates = [
+            element
+            for element in doc.svg.descendants()
+            if element is not doc.svg
+            and (text_only or not Document._in_defs(element))
+            and element.get("transform")
+        ]
+        if text_only:
+            candidates = [
+                element
+                for element in candidates
+                if isinstance(element, (inkex.TextElement, inkex.Tspan))
+            ]
+
+    baked: list[dict[str, str | float]] = []
+    skipped: list[dict[str, str]] = []
+    for element in candidates:
+        node_id = str(element.get_id())
+        transform_text = element.get("transform")
+        if not transform_text:
+            continue
+        tag = str(element.tag).rsplit("}", 1)[-1]
+        if text_only and not isinstance(element, (inkex.TextElement, inkex.Tspan)):
+            skipped.append({"id": node_id, "reason": "not a text/tspan node"})
+            continue
+        delta = _translation_only(element.transform)
+        if delta is None:
+            skipped.append({"id": node_id, "reason": "non-translation transform"})
+            continue
+        dx, dy = delta
+        keys = _TRANSLATE_TAGS.get(tag)
+        if keys is None:
+            skipped.append({"id": node_id, "reason": f"<{tag}> has no translatable position"})
+            continue
+        for key in keys:
+            shift = dx if _AXIS_DELTA[key] == 0 else dy
+            new_value = _shift_numbers(element.get(key), shift, absent=0.0)
+            if new_value is not None:
+                element.set(key, new_value)
+        if isinstance(element, inkex.TextElement):
+            for child in element:
+                if not isinstance(child, inkex.Tspan):
+                    continue
+                for key in ("x", "y"):
+                    if child.get(key) is not None:
+                        child.set(
+                            key, _shift_numbers(child.get(key), dx if key == "x" else dy) or ""
+                        )
+        element.attrib.pop("transform", None)
+        baked.append({"id": node_id, "tag": tag, "dx": dx, "dy": dy})
+    return {"baked": len(baked), "nodes": baked, "skipped": skipped}
 
 
 def reparent(

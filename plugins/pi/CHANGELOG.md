@@ -8,6 +8,10 @@ released together under one version. The format follows
 ## [Unreleased] — ronzz illustration pass
 
 ### Fixed
+- `audit_document` no longer reports `<defs>` template geometry (markers, gradient stops) as
+  `shape-outside-canvas`. A text-only group's bbox is the union of its measured text boxes
+  (instead of inkex's unshaped text point), fixing spurious group overflow on transformed
+  text layers; mixed groups keep their geometric box.
 - The server's `/health` now probes every configured write directory (`SVG_MCP_WRITE_DIRS`,
   and the configured ones are probed at start-up and logged): a directory that exists but
   refuses writes — a bind mount whose host source was deleted and recreated under the running
@@ -41,6 +45,29 @@ released together under one version. The format follows
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
 ### Added
+- Import/adapt toolkit (tools): `find` accepts paint predicates (`fill`/`stroke`/`paint` —
+  canonicalised, `paint` covering any paint-valued property), `stroke_width` (exact or
+  `{lt,lte,gt,gte,eq}` range), attribute/style glob `attrs`, and `include_defs`; it returns
+  compact rows with `parent`/`fill`/`stroke`/`stroke_width`. `restyle_matching` recolours or
+  edits presentation on every matching node (`map` paint values, `set` style merge, `remove`
+  presentation keys; `dry_run`); geometry/identity keys are refused. `edit_texts` is the batch
+  form of `edit_text` (validated before applying). `bake_transforms` folds translation-only
+  transforms into x/y (text/tspans/shapes), `bake_markers` materialises `marker-start/mid/end`
+  as real geometry with anchor/orientation/stroke-width/refX/viewBox transforms and prunes
+  dead marker defs, and `set_canvas` extends/scales the canvas (centred/top-left viewBox or
+  explicit viewBox, repainting the ground). `render_document`/`render_svg` accept `crop` and
+  `zoom` native to the renderer. Added to the `illustrator` profile.
+- `add_attribution(wrap=true)` (default) wraps the credit at the caption size when one line
+  is too wide, instead of shrinking it (keeping caption-size credit and avoiding the audit's
+  `credit-size` warning on narrower canvases); `wrap=false` keeps the old shrink behaviour.
+  Result adds `lines` (the wrapped credit lines).
+- `import_svg` tolerates XML declarations and DOCTYPEs in import targets (bytes read with
+  declared encoding/BOM). However, DOCTYPE will be stripped during sanitisation; `<!ENTITY>`
+  declarations are refused.
+- `measure_text`/text bboxes resolve CSS generic font families (`sans-serif`/`serif`/
+  `monospace`) and common proprietary names to installed free faces, so text bounds work for
+  imported artwork using generic families.
+
 - `add_arrow`, `add_arrows`, `edit_arrow` (tools): a straight arrow as ONE `<path>` node
   (shaft + filled head; the head defaults to 5x/3x the stroke width, `fill:"none"` gives an
   open outlined head). The parameters live in `data-arrow-spec`, so `edit_arrow` re-aims or

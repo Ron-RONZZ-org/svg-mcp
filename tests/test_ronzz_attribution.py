@@ -40,14 +40,15 @@ def _credit(doc: Document, **overrides: str) -> dict[str, object]:
         licence_url=values["licence_url"],
         lead=values["lead"],
         source_line=values.get("source_line"),
+        wrap=bool(values.get("wrap", True)),
     )
 
 
 def test_credit_is_centred_at_the_bottom_with_both_links() -> None:
-    doc = _doc()
+    doc = _wide_doc()
     result = _credit(doc)
 
-    assert result["x"] == 400
+    assert result["x"] == 550
     assert result["y"] == 582  # 600 - 3% of 600
     assert result["text"] == f"Illustration by {AUTHOR}, {LICENCE}."
 
@@ -71,7 +72,7 @@ def test_credit_is_valid_and_the_audit_skips_it() -> None:
 
 
 def test_a_second_call_replaces_the_block_and_updates_the_links() -> None:
-    doc = _doc()
+    doc = _wide_doc()
     first = _credit(doc)
     second = _credit(doc, file_url=WIKI_FILE.replace("Test-", "Renamed-"))
 
@@ -93,7 +94,7 @@ def test_source_line_sits_above_the_credit() -> None:
 
 
 def test_derivative_lead_wraps_the_adapted_phrase() -> None:
-    doc = _doc()
+    doc = _wide_doc()
     result = _credit(doc, lead="Adapted from Smith (2020) by")
     credit = doc.resolve(str(result["credit_id"]))
     links = [child for child in credit if child.tag == "{http://www.w3.org/2000/svg}a"]
@@ -135,13 +136,41 @@ def test_credit_centres_inside_a_non_zero_origin_viewbox() -> None:
 
 
 def _wide_doc() -> Document:
-    doc = Document.create(1000, 600)
+    doc = Document.create(1100, 600)
     load_theme(doc, "house", variant="dark")
     return doc
 
 
-def test_keep_size_refuses_to_shrink_and_names_the_width_it_needs() -> None:
-    doc = _doc()  # 800 wide: too narrow for this credit at the caption size
+def test_default_wraps_at_caption_size_instead_of_shrinking() -> None:
+    doc = _doc()  # 800 wide: one line is too wide at the caption size
+    result = _credit(doc)
+    assert result["size"] == result["caption_size"] == 25
+    assert len(result["lines"]) >= 2
+
+    credit = doc.resolve(str(result["credit_id"]))
+    assert "".join(credit.itertext()) == f"Illustration by {AUTHOR}, {LICENCE}."
+    hrefs = [element.get("href") for element in credit.iter() if element.tag.endswith("}a")]
+    assert set(hrefs) == {WIKI_FILE, CC}
+    codes = [warning["code"] for warning in audit_document(doc)["warnings"]]
+    assert "credit-size" not in codes
+
+
+def test_keep_size_wraps_on_a_narrower_canvas_instead_of_refusing() -> None:
+    doc = _doc()  # 800 wide: wraps at the caption size rather than shrinking/refusing
+    result = add_attribution(
+        doc,
+        author=AUTHOR,
+        file_url=WIKI_FILE,
+        licence=LICENCE,
+        licence_url=CC,
+        keep_size=True,
+    )
+    assert result["size"] == result["caption_size"] == 25
+    assert len(result["lines"]) >= 2
+
+
+def test_keep_size_refuses_to_shrink_with_wrap_disabled() -> None:
+    doc = _doc()  # 800 wide: too narrow for this credit on one line at the caption size
     with pytest.raises(InvalidArgument) as excinfo:
         add_attribution(
             doc,
@@ -150,11 +179,28 @@ def test_keep_size_refuses_to_shrink_and_names_the_width_it_needs() -> None:
             licence=LICENCE,
             licence_url=CC,
             keep_size=True,
+            wrap=False,
         )
     message = str(excinfo.value)
     assert "at the caption size 25" in message
     assert "a canvas at least" in message
     assert "drop keep_size" in message
+
+
+def test_keep_size_refuses_when_even_a_wrapped_line_cannot_fit() -> None:
+    doc = _doc()
+    with pytest.raises(InvalidArgument) as excinfo:
+        add_attribution(
+            doc,
+            author="X" * 200,
+            file_url=WIKI_FILE,
+            licence=LICENCE,
+            licence_url=CC,
+            keep_size=True,
+        )
+    message = str(excinfo.value)
+    assert "at the caption size 25" in message
+    assert "a canvas at least" in message
 
 
 def test_keep_size_holds_the_caption_size_on_a_wide_enough_canvas() -> None:
@@ -172,7 +218,7 @@ def test_keep_size_holds_the_caption_size_on_a_wide_enough_canvas() -> None:
 
 def test_the_audit_warns_when_the_credit_is_smaller_than_the_captions() -> None:
     doc = _doc()
-    result = _credit(doc)
+    result = _credit(doc, wrap=False)
     assert result["size"] < result["caption_size"]
     codes = [warning["code"] for warning in audit_document(doc)["warnings"]]
     assert "credit-size" in codes
