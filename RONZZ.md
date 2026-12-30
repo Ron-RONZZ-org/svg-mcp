@@ -88,5 +88,6 @@ work stays in this fork. The planned upstream PRs are: filesystem confinement, `
 ## Image
 
 `Dockerfile.ronzz` builds the arm64 production image (`ghcr.io/ron-ronzz-org/svg-mcp`) with the
-`math` extra and Liberation Serif/DejaVu fonts. `.github/workflows/ronzz-ci.yml` runs the
-upstream suite and publishes the image on `main`.
+`math` extra and Liberation Serif/DejaVu fonts. `.github/workflows/ronzz-ci.yml` publishes the
+image on `main` (PR CI gates the merge; the `tests` job runs only on tags/manual dispatches) and
+deploys it when `MCP_DEPLOY_ENABLED=true`.

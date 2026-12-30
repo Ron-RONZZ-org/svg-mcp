@@ -16,11 +16,15 @@ permissions:
 
 jobs:
   tests:
-    # The upstream suite (lint, format, mypy, pytest) gates the image.
+    # The upstream suite (lint, format, mypy, pytest): a gate on tags and manual runs.
+    # On a push to main the PR CI has already tested the commit, so skip the duplicate.
+    if: ${{ github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') }}
     uses: ./.github/workflows/ci.yml
 
   image:
     needs: tests
+    # Run when the tests passed OR were skipped (push to main); a failure/cancel keeps it off.
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

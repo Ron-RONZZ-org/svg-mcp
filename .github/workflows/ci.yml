@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    # main plus the dev integration line (dev releases gate on this CI).
+    # dev integration line only. PRs run this as the merge gate; on push to main the
+    # ronzz-ci image workflow runs without re-testing (branch protection requires PR checks).
     branches:
-      - main
       - dev
   pull_request:
   # The release workflows call this first and publish only if it passes,
