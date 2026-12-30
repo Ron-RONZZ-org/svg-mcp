@@ -50,6 +50,7 @@ ILLUSTRATOR: frozenset[str] = frozenset(
         "rotate_node",
         "scale_node",
         "reparent",
+        "space_vertical",
         "duplicate",
         "delete_node",
         "delete_nodes",
