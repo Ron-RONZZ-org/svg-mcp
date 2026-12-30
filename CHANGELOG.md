@@ -108,6 +108,11 @@ released together under one version. The format follows
   marked `data-attribution` so the audit treats it as chrome.
 
 ### Changed
+- CI on `main` no longer re-runs the test suite: `ci.yml` is triggered on `pull_request`,
+  `push` to `dev` and `workflow_call` (not `push` to `main`); `ronzz-ci.yml` skips its `tests`
+  job on branch pushes (keeping it on tags and manual dispatches) and proceeds to the arm64
+  image/deploy when the gate is satisfied or skipped. PR CI + branch protection are the test
+  gate; a `main` push builds and deploys the image only.
 - `add_math` defaults `size` to the theme's canvas-relative scale and `color` to the theme's
   `--ink` (dark-variant aware) instead of fixed `16` / `#1a1a1a`.
 - `add_labels` defaults `font-size` and `fill` from the serving theme (canvas scale, `--ink`).
