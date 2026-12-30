@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
     tags: ["v*ronzz*"]
+    # Docs-only merges to main do not rebuild or redeploy the image.
+    paths-ignore:
+      - "**/*.md"
+      - "LICENSE"
+      - "docs/**"
+      - "_quarto.yml"
   workflow_dispatch:
 
 concurrency:

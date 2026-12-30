@@ -1,12 +1,11 @@
 name: CI
 
+# Pull-request gate and reusable test workflow for the release/ronzz-ci
+# workflows. Branch protection on main requires this check, so the job always
+# starts and reports; docs-only PRs skip the heavy steps (fast green no-op).
 on:
-  push:
-    # dev integration line only. PRs run this as the merge gate; on push to main the
-    # ronzz-ci image workflow runs without re-testing (branch protection requires PR checks).
-    branches:
-      - dev
   pull_request:
+  workflow_dispatch:
   # The release workflows call this first and publish only if it passes,
   # so every release tag (a dev release from `dev` included) is the tested
   # commit.
@@ -20,10 +19,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect code changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" \
+            | grep -qvE '\.md$|^LICENSE|^docs/|^_quarto\.yml$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # On Linux there are no wheels for pycairo/PyGObject (pulled in transitively by inkex),
       # so they build from source and need the C headers below. lxml may also build from source.
       - name: System build deps
+        if: steps.changes.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -34,22 +52,28 @@ jobs:
             fonts-dejavu-core
 
       - name: Install uv
+        if: steps.changes.outputs.code == 'true'
         uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
 
       - name: Install (with dev extras)
+        if: steps.changes.outputs.code == 'true'
         run: uv sync --extra dev --extra math
 
       - name: Lint (ruff)
+        if: steps.changes.outputs.code == 'true'
         run: uv run ruff check .
 
       - name: Format check (ruff)
+        if: steps.changes.outputs.code == 'true'
         run: uv run ruff format --check .
 
       - name: Types (mypy)
+        if: steps.changes.outputs.code == 'true'
         run: uv run mypy src
 
       - name: Tests (pytest)
         # resvg renders in-process via resvg-py; the CLI smoke test auto-skips if absent.
+        if: steps.changes.outputs.code == 'true'
         run: uv run pytest -q
