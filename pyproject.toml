@@ -46,6 +46,7 @@ dependencies = [
   # with no external binary. Same engine as the `resvg` CLI (pixel-identical); the CLI is used
   # automatically instead when present (marginally faster), but is not required.
   "resvg-py>=0.1",
+  "svgMathGeometry @ git+https://github.com/Ron-RONZZ-org/svgMathGeometry.git@v0.1.0",
 ]
 
 [project.optional-dependencies]
@@ -93,3 +94,6 @@ follow_imports = "skip"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.hatch.metadata]
+allow-direct-references = true
