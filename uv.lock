@@ -2002,7 +2002,7 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
     { name = "resvg-py", specifier = ">=0.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
-    { name = "svgmathgeometry", git = "https://github.com/Ron-RONZZ-org/svgMathGeometry.git?rev=v0.1.0" },
+    { name = "svgmathgeometry", git = "https://github.com/Ron-RONZZ-org/svgMathGeometry.git?rev=v0.1.1" },
     { name = "tinycss2", specifier = ">=1.2" },
 ]
 provides-extras = ["cairo", "math", "dev"]
@@ -2010,7 +2010,7 @@ provides-extras = ["cairo", "math", "dev"]
 [[package]]
 name = "svgmathgeometry"
 version = "0.1.0"
-source = { git = "https://github.com/Ron-RONZZ-org/svgMathGeometry.git?rev=v0.1.0#3e2cabfa0be5872fe6b3bef9f6b97408f7b71bdf" }
+source = { git = "https://github.com/Ron-RONZZ-org/svgMathGeometry.git?rev=v0.1.1#af60818e8ef47792765995639841fbe8d33d1b2e" }
 
 [[package]]
 name = "tinycss2"
