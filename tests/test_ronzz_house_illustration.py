@@ -152,3 +152,62 @@ def test_illustrator_profile_exposes_the_new_tools() -> None:
     allowed = active_profile("illustrator")
     assert allowed is not None
     assert {"set_background", "set_theme_variant"} <= set(allowed)
+
+
+# --- the plot palette and the legend role ------------------------------------
+
+
+def _lab(hex_colour: str) -> tuple[float, float, float]:
+    """CIELAB (D65) for a #rrggbb string — enough to measure whether two hues read alike."""
+    r, g, b = (int(hex_colour[i : i + 2], 16) / 255.0 for i in (1, 3, 5))
+
+    def linear(channel: float) -> float:
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+    r, g, b = linear(r), linear(g), linear(b)
+    x = 0.4124 * r + 0.3576 * g + 0.1805 * b
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = 0.0193 * r + 0.1192 * g + 0.9505 * b
+
+    def split(value: float) -> float:
+        return value ** (1.0 / 3.0) if value > 0.008856 else 7.787 * value + 16.0 / 116.0
+
+    fx, fy, fz = split(x / 0.95047), split(y / 1.0), split(z / 1.08883)
+    return (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+
+def _delta_e(first: str, second: str) -> float:
+    return sum((a - b) ** 2 for a, b in zip(_lab(first), _lab(second), strict=True)) ** 0.5
+
+
+def test_the_first_five_series_colours_stay_distinguishable() -> None:
+    """The documented palette (slots 1-5) must not put two near-identical hues side by side:
+    slots 2 and 3 were both dark orange (ΔE 5.7) until 2027-01-02."""
+    for variant in (None, "dark"):
+        _, doc = _doc()
+        ops.load_theme(doc, "house", variant=variant)
+        tokens = doc.theme_meta["house"].tokens
+        palette = [(slot, tokens[f"--series-{slot}"]) for slot in range(1, 6)]
+        for index, (slot, colour) in enumerate(palette):
+            for other_slot, other in palette[index + 1 :]:
+                distance = _delta_e(colour, other)
+                assert distance >= 20.0, (
+                    f"{variant or 'light'}: series {slot} {colour} and series {other_slot} "
+                    f"{other} are only ΔE {distance:.1f} apart"
+                )
+
+
+def test_house_serves_its_own_legend_without_the_default_fallback() -> None:
+    from svg_mcp.ops.annotate import LegendItem
+
+    _, doc = _doc()
+    ops.load_theme(doc, "house")
+    placed = ops.add_legend(
+        doc, entries=[LegendItem(label="Series one", swatch="series-1")], x=40, y=80
+    )
+    assert str(doc.resolve(placed.ref.id).get("class") or "").split() == ["house-legend"]
+    stylesheet = _stylesheet(doc)
+    assert ".house-legend" in stylesheet
+    assert ".house-legend text" in stylesheet
+    assert ".default-legend" not in stylesheet
+    assert "default" not in doc.theme_meta  # the fallback theme was never installed

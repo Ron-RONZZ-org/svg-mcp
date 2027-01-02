@@ -34,8 +34,8 @@ the ground and dark ink can vanish.
 ## Series colours on the dark ground
 
 `house-series-1…8` paint the palette from `--series-1…8`. The dark variant lifts those tokens
-(navy `#5b9bd5`, amber `#e0912f`, orange `#ef7d3b`, teal `#4fa392`, grey `#9aa9b3`, purple
-`#b18cc4`, grey-blue `#a3b0b8`, green `#57a08e` — each ≥ 5.2:1 on `#0f2230`; the base values
+(navy `#5b9bd5`, amber `#e0912f`, purple `#b98ed6`, teal `#4fa392`, grey `#9aa9b3`, plum
+`#cf7a9e`, grey-blue `#a3b0b8`, green `#57a08e` — each ≥ 5.2:1 on `#0f2230`; the base values
 fall to 1.9–3.7:1). Read the resolved values with `list_theme_tokens(document_id)` instead of
 hand-picking hexes.
 
@@ -47,3 +47,10 @@ A `house-series-N` class sets both `fill` and `stroke`. For a stroke-only line a
 
 `add_text(role="label", weight="bold")` (and `add_text_block`) sets `font-weight` without
 hard-coding a size — the role still carries the canvas-relative size.
+
+## Annotation roles
+
+`legend` is served by this theme: `add_legend` (or a chart's own legend) dresses the key box with
+`.house-legend` — canvas ground, hairline ink edge — and its text in the house serif at 11px, so no
+default-theme fallback is installed for a legend. A `callout` still falls back to the bundled
+default theme: the house theme has no callout card rule yet.

@@ -59,6 +59,7 @@ def test_the_house_theme_serves_the_ronzz_palette() -> None:
     meta = doc.theme_meta["house"]
     assert meta.tokens["--series-1"] == "#1f4e79"
     assert meta.tokens["--series-2"] == "#b45309"
+    assert meta.tokens["--series-3"] == "#7a3e9d"
     assert meta.tokens["--chart-grid"] == "#dcdcdc"
 
 
