@@ -44,6 +44,17 @@ released together under one version. The format follows
   fails to typeset now names matplotlib's mathtext, says only a restricted TeX subset is
   supported, and links https://matplotlib.org/stable/users/explain/text/mathtext.html.
 
+### Changed
+- House theme plot palette: series 3 is now purple `#7a3e9d` (it was orange `#c55a11`,
+  CIELAB ΔE 5.7 from the amber series 2 — the two read as one colour in a legend and a
+  plot); the dark variant lifts it to `#b98ed6`, and series 6 (previously the purple) is
+  now plum `#a23b72` light / `#cf7a9e` dark. A test guards the first five slots at
+  ΔE ≥ 20 in both variants.
+- The house theme now serves the `legend` role (`.house-legend` panel + `.house-legend
+  text` in the house serif): a house document's legend no longer falls back to the
+  bundled default theme, so no `default-*` stylesheet block is installed into the SVG
+  and the key box/type match the figure. (A `callout` still falls back to default.)
+
 ### Added
 - `space_vertical(items=[{target, gap}], start_y=None)`: stacks nodes top-to-bottom with exact
   bbox gaps (moves each node with `translate_node`; the audit's box — shaped text box for text),

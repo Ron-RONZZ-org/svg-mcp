@@ -10,7 +10,7 @@ name = "house"
 
 [serves]
 categories = ["shape", "text", "connector", "chart"]
-roles = ["title", "subtitle", "label", "caption"]
+roles = ["title", "subtitle", "label", "caption", "legend"]
 
 # Canvas-relative type: size = multiple × min(canvas width, canvas height). Applied only on
 # canvases whose smaller side is at least 200 units; smaller (icon) canvases keep the px ramp.

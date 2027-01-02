@@ -21,16 +21,20 @@
   --size-caption: 10px;
 
   /* --- charts -----------------------------------------------------------
-   * The house plot palette: navy, amber, orange, teal, grey, in that order — the
-   * ronzz.ORG scientific-figure palette. Series 6-8 exist so a chart that asks for
-   * more than five still renders; past five the chart is the problem, not the palette.
+   * The house plot palette: navy, amber, purple, teal, grey, in that order — the
+   * ronzz.ORG scientific-figure palette. Every pair of the first five keeps a CIELAB
+   * ΔE of at least 20 (guarded by tests/test_ronzz_house_illustration.py) so no two
+   * read alike; slot 3 was an orange within ΔE 5.7 of the amber until 2027-01-02.
+   * Series 6-8 exist so a chart that asks for more than five still renders; past five
+   * the chart is the problem, not the palette. Slot 6 is the plum (it was the purple
+   * until the purple moved to slot 3).
    */
   --series-1: #1f4e79;
   --series-2: #b45309;
-  --series-3: #c55a11;
+  --series-3: #7a3e9d;
   --series-4: #2e7d6f;
   --series-5: #909090;
-  --series-6: #6d4c7d;
+  --series-6: #a23b72;
   --series-7: #8a8f95;
   --series-8: #2f5d50;
 
@@ -298,4 +302,25 @@
   stroke-width: 1px;
   stroke-dasharray: 4 3;
   fill: none;
+}
+
+/* --- annotation ---------------------------------------------------------- */
+
+/** A legend: the key to the picture. Canvas ground with a hairline edge, so it reads as a panel
+ * laid over the drawing rather than as another node in it. */
+.legend {
+  fill: var(--canvas);
+  stroke: var(--stroke);
+  stroke-width: var(--stroke-width-hairline);
+}
+
+/** A legend's own type — its title and one line per entry. The swatches beside them carry their
+ * own series classes, so this rule reaches only the words. The 11px is a CONTRACT with the
+ * legend box arithmetic (ops/annotate.py `_TEXT_SIZE`), not a free choice: change both together. */
+.legend text {
+  fill: var(--ink);
+  stroke: none;
+  fill-opacity: 1;
+  font-family: var(--font);
+  font-size: 11px;
 }
